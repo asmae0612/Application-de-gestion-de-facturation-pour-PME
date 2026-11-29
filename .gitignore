@@ -1,0 +1,19 @@
+# Backend (Java / Maven)
+target/
+*.class
+*.log
+
+# Frontend (Node / React)
+node_modules/
+dist/
+
+# Secrets et configuration locale
+.env
+*.local
+application-local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
