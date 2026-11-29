@@ -2,6 +2,7 @@
 target/
 *.class
 *.log
+out/
 
 # Frontend (Node / React)
 node_modules/
