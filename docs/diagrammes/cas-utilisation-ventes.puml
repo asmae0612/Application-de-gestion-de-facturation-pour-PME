@@ -1,0 +1,31 @@
+@startuml
+title Cas d'utilisation - Ventes et stock
+left to right direction
+
+actor "Responsable commercial" as RC
+actor "Système" as SYS
+
+rectangle "Module ventes" {
+  usecase "Créer un devis" as A1
+  usecase "Modifier un devis\n(nouvelle version)" as A2
+  usecase "Envoyer le devis au client" as A3
+  usecase "Accepter / refuser un devis" as A4
+  usecase "Créer une commande" as A5
+  usecase "Vérifier le stock" as A6
+  usecase "Générer un bon de livraison" as A7
+  usecase "Mettre à jour le stock" as A8
+  usecase "Alerter stock bas" as A9
+}
+
+RC --> A1
+RC --> A2
+RC --> A3
+RC --> A4
+RC --> A5
+RC --> A7
+A5 ..> A6 : <<include>>
+A7 ..> A8 : <<include>>
+A8 ..> A9 : <<extend>>
+SYS --> A9
+A2 ..> A1 : <<extend>>
+@enduml

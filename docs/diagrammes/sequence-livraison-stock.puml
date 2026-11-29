@@ -1,0 +1,46 @@
+@startuml
+title Séquence 2 - Livraison et mise à jour du stock (transaction)
+autonumber
+
+actor "Responsable commercial" as RC
+participant "LivraisonController" as LC
+participant "LivraisonService" as LS
+participant "TransactionManager" as TM
+participant "StockService" as SS
+participant "Repository (JDBC)" as R
+database "PostgreSQL" as DB
+participant "EventBus" as EB
+
+RC -> LC : POST /api/livraisons
+LC -> LS : creer(commandeId, lignes)
+LS -> TM : execute(transaction)
+activate TM
+TM -> DB : BEGIN
+LS -> R : vérifier quantités restantes (RG6)
+
+loop pour chaque ligne livrée
+  LS -> SS : sortie(produit, quantité)
+  SS -> SS : lock(produit)
+  alt stock suffisant
+    SS -> R : UPDATE produit, INSERT mouvement_stock
+  else stock insuffisant
+    SS --> LS : StockInsuffisantException
+    LS --> TM : exception
+    TM -> DB : ROLLBACK
+    TM --> LC : erreur
+    LC --> RC : 409 { "erreur": "..." }
+  end
+end
+
+LS -> R : INSERT bon_livraison + lignes
+LS -> R : maj état commande\n(PARTIELLEMENT_LIVREE / LIVREE)
+TM -> DB : COMMIT
+deactivate TM
+
+LS -> EB : publier(LivraisonEffectuee)
+opt stock < seuil
+  LS -> EB : publier(StockSousSeuil)
+end
+LS --> LC : bon de livraison
+LC --> RC : 201 Created
+@enduml

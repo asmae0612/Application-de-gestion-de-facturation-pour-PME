@@ -1,0 +1,42 @@
+@startuml
+title Cas d'utilisation - Administration et gestion commerciale
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Administrateur" as AD
+actor "Responsable commercial" as RC
+actor "Planificateur (système)" as SYS
+actor "Client (e-mail)" as CL
+
+rectangle "Application de facturation PME" {
+  usecase "S'authentifier" as UC0
+
+  usecase "Gérer les utilisateurs" as UC1
+  usecase "Consulter le journal d'audit" as UC2
+
+  usecase "Gérer les clients" as UC3
+  usecase "Gérer les produits et services" as UC4
+  usecase "Gérer le stock" as UC5
+
+  usecase "Créer un devis" as UC6
+  usecase "Transformer un devis en commande" as UC7
+  usecase "Enregistrer une livraison" as UC8
+
+  usecase "Alerter sur stock bas" as UC17
+}
+
+AD --> UC1
+AD --> UC2
+RC --> UC3
+RC --> UC4
+RC --> UC5
+RC --> UC6
+RC --> UC7
+RC --> UC8
+SYS --> UC17
+
+CL <.. UC6 : <<envoie devis>>
+
+UC7 ..> UC6 : <<include>>\n(devis accepté)
+UC17 ..> UC5 : <<extend>>
+@enduml

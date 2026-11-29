@@ -3,23 +3,49 @@ title Facturation et paiements
 skinparam classAttributeIconSize 0
 hide empty members
 
+enum EtatFacture {
+  NON_PAYEE
+  PARTIELLEMENT_PAYEE
+  PAYEE
+  EN_RETARD
+}
+enum TypeFacture {
+  FACTURE
+  AVOIR
+}
+enum ModePaiement {
+  ESPECES
+  VIREMENT
+  CHEQUE
+  ELECTRONIQUE
+}
+
 class Facture {
   - numero : String
+  - type : TypeFacture
+  - dateEmission : LocalDate
   - dateEcheance : LocalDate
   - validee : boolean
+  - etat : EtatFacture
   + totalTtc() : BigDecimal
+  + totalPaye() : BigDecimal
   + resteAPayer() : BigDecimal
   + valider() : void
+  + enregistrerPaiement(m : BigDecimal) : void
+  + estEnRetard(date : LocalDate) : boolean
 }
 class LigneFacture {
+  - designation : String
   - quantite : int
   - prixUnitaire : BigDecimal
+  - remisePct : BigDecimal
   - tauxTva : BigDecimal
 }
 class Paiement {
   - datePaiement : LocalDate
   - montant : BigDecimal
   - mode : ModePaiement
+  - referenceTransaction : String
 }
 class PaiementFacture {
   - montantAffecte : BigDecimal
@@ -44,4 +70,15 @@ Paiement "1" *-- "1..*" PaiementFacture
 PaiementFacture "*" --> "1" Facture
 Facture "1" -- "*" Relance
 Facture "0..1" -- "*" Litige
+
+Facture --> EtatFacture
+Facture --> TypeFacture
+Paiement --> ModePaiement
+
+note right of Facture
+  <b>Pattern State</b> : l'attribut <i>etat</i> est stocké
+  en base (enum), et son comportement est porté
+  par FactureState (voir classes-patterns.puml).
+  Une facture validée est immuable (RG7).
+end note
 @enduml

@@ -1,0 +1,24 @@
+@startuml
+title Cas d'utilisation - Facturation et paiements
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Agent de facturation" as AF
+actor "Client (e-mail)" as CL
+
+rectangle "Application de facturation PME" {
+  usecase "Enregistrer une livraison" as UC8
+  usecase "Émettre une facture" as UC9
+  usecase "Émettre un avoir" as UC10
+  usecase "Enregistrer un paiement" as UC11
+}
+
+AF --> UC9
+AF --> UC10
+AF --> UC11
+
+CL <.. UC9 : <<envoie facture>>
+
+UC9 ..> UC8 : <<include>>\n(commande livrée)
+UC10 ..> UC9 : <<extend>>
+@enduml

@@ -1,0 +1,29 @@
+@startuml
+title Séquence 4 - Événement métier vers le navigateur (Flow + SSE)
+autonumber
+
+participant "PaiementService" as PS
+participant "EventBus\n(SubmissionPublisher)" as EB
+participant "AuditSubscriber" as AU
+participant "SseSubscriber" as SSE
+participant "Javalin /api/events" as API
+participant "React (EventSource)" as UI
+
+UI -> API : GET /api/events (connexion SSE ouverte)
+API -> EB : subscribe(SseSubscriber)
+
+PS -> EB : submit(PaiementRecu)
+note right of EB : asynchrone, non bloquant :\nPaiementService continue
+
+par distribution aux abonnés
+  EB -> AU : onNext(PaiementRecu)
+  AU -> AU : écrit dans audit_log
+else
+  EB -> SSE : onNext(PaiementRecu)
+  SSE -> API : sendEvent("paiement", json)
+  API --> UI : event: paiement
+  UI -> UI : toast + rafraîchit le dashboard
+end
+
+SSE -> EB : request(1)\n(backpressure)
+@enduml

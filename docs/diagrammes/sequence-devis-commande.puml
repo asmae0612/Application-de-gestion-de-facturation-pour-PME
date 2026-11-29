@@ -1,0 +1,31 @@
+@startuml
+title Séquence 1 - Accepter un devis et créer la commande
+autonumber
+
+actor "Responsable commercial" as RC
+participant "React" as UI
+participant "DevisController" as DC
+participant "DevisService" as DS
+participant "Repository" as R
+participant "EventBus" as EB
+
+RC -> UI : clique "Accepter le devis"
+UI -> DC : POST /api/devis/{id}/accepter
+DC -> DS : accepter(devisId)
+DS -> R : findById(devisId)
+R --> DS : devis
+
+alt devis.etat = ENVOYE
+  DS -> DS : devis.accepter()\n(etat = ACCEPTE)
+  DS -> DS : Commande.depuisDevis(devis)\n(lignes copiées, sans ressaisie)
+  DS -> R : save(devis), save(commande)
+  DS -> EB : publier(DevisAccepte)
+  DS --> DC : commande
+  DC --> UI : 201 Created (commande)
+else état interdit (REFUSE, EXPIRE, déjà ACCEPTE)
+  DS --> DC : TransitionInterditeException
+  DC --> UI : 409 { "erreur": "..." }
+end
+
+UI --> RC : affiche la commande
+@enduml

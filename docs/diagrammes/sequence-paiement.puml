@@ -1,0 +1,41 @@
+@startuml
+title Séquence 3 - Paiement réparti sur plusieurs factures
+autonumber
+
+actor "Agent de facturation" as AF
+participant "PaiementController" as PC
+participant "PaiementService" as PS
+participant "TransactionManager" as TM
+participant "Facture" as F
+participant "FactureState" as FS
+participant "Repository (JDBC)" as R
+participant "EventBus" as EB
+
+AF -> PC : POST /api/paiements\n{client, montant, mode, affectations[]}
+PC -> PS : enregistrer(paiement, affectations)
+PS -> PS : vérifier le mode de paiement (switch),\nmême client (RG9),\nsomme affectée <= montant
+PS -> TM : execute(transaction)
+activate TM
+PS -> R : INSERT paiement
+
+loop pour chaque affectation
+  PS -> F : enregistrerPaiement(montantAffecte)
+  alt montant > resteAPayer (RG8)
+    F --> PS : PaiementSuperieurException
+    PS --> TM : exception
+    TM -> R : ROLLBACK
+    TM --> PC : erreur
+    PC --> AF : 409 { "erreur": "..." }
+  else ok
+    F -> FS : payer(facture, montant)
+    FS --> F : nouvel état\n(PAYEE ou PARTIELLEMENT_PAYEE)
+    PS -> R : INSERT paiement_facture, UPDATE facture
+  end
+end
+
+TM -> R : COMMIT
+deactivate TM
+PS -> EB : publier(PaiementRecu) pour chaque facture
+PS --> PC : paiement
+PC --> AF : 201 Created
+@enduml

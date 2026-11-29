@@ -1,0 +1,35 @@
+@startuml
+title Cas d'utilisation - Facturation et paiements
+left to right direction
+
+actor "Agent de facturation" as AF
+actor "Gestionnaire financier" as GF
+actor "Planificateur" as SYS
+
+rectangle "Module finance" {
+  usecase "Générer une facture" as B1
+  usecase "Valider la facture" as B2
+  usecase "Générer le PDF" as B3
+  usecase "Envoyer par e-mail" as B4
+  usecase "Émettre un avoir" as B5
+  usecase "Enregistrer un paiement" as B6
+  usecase "Répartir sur plusieurs factures" as B7
+  usecase "Rembourser / annuler un paiement" as B8
+  usecase "Détecter les retards" as B9
+  usecase "Envoyer une relance" as B10
+  usecase "Ouvrir un litige" as B11
+}
+
+AF --> B1
+AF --> B5
+AF --> B6
+AF --> B8
+GF --> B10
+GF --> B11
+SYS --> B9
+B1 ..> B2 : <<include>>
+B1 ..> B3 : <<include>>
+B1 ..> B4 : <<extend>>
+B6 ..> B7 : <<extend>>
+B10 ..> B9 : <<include>>
+@enduml
