@@ -1,0 +1,89 @@
+@startuml
+title Architecture de l'application de facturation PME
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam componentStyle rectangle
+
+actor "Utilisateur\n(navigateur)" as USER
+
+package "Frontend : React + Vite" #E8F1FB {
+  component "Pages\n(clients, devis, factures...)" as PAGES
+  component "Composants partagés\n(DataTable, FormModal)" as COMP
+  component "Client API\n(fetch + TanStack Query)" as API_CLIENT
+  component "useEventStream\n(EventSource)" as SSE_CLIENT
+  component "Dashboard\n(Recharts)" as DASH
+}
+
+package "Backend : Java 21 + Javalin" #EAF6EA {
+  package "Couche présentation (REST)" {
+    component "Contrôleurs REST\n/api/clients, /api/devis,\n/api/factures..." as CTRL
+    component "Filtre JWT + rôles\n(before /api/*)" as SEC
+    component "Gestion des exceptions\n(409, 404, 400)" as EXC
+    component "Endpoint SSE\n/api/events" as SSE
+  }
+
+  package "Couche métier" {
+    component "Services\n(Devis, Commande, Livraison,\nStock, Facture, Paiement, Relance)" as SERV
+    component "State\n(FactureState)" as STATE
+    component "ReportService\n(Streams + Strategy)" as REPORT
+  }
+
+  package "Couche asynchrone et réactive" #FFF4E0 {
+    component "EventBus\n(Flow / SubmissionPublisher)" as BUS
+    component "Subscribers\n(Audit, SSE, Alertes)" as SUBS
+    component "Scheduler\n(ScheduledExecutorService)" as SCHED
+    component "Tâches async\n(CompletableFuture : PDF, e-mails)" as ASYNC
+  }
+
+  package "Couche accès aux données" {
+    component "Repository<T, ID>\n(JdbcRepository)" as REPO
+    component "Mini-ORM\n(annotations + réflexion)" as ORM
+    component "TransactionManager" as TM
+    component "Database\n(HikariCP, Singleton)" as DB_CFG
+    component "Flyway\n(migrations)" as FLY
+  }
+}
+
+database "PostgreSQL 16\n(Docker)" as PG
+node "MailHog\n(SMTP de test)" as MAIL
+
+' ===== Flux principal =====
+USER --> PAGES
+PAGES --> COMP
+PAGES --> API_CLIENT
+PAGES --> DASH
+API_CLIENT --> SEC : HTTP / JSON
+SEC --> CTRL
+CTRL --> EXC
+CTRL --> SERV
+SERV --> STATE
+SERV --> REPORT
+SERV --> REPO
+SERV --> TM
+REPO --> ORM
+REPO --> DB_CFG
+TM --> DB_CFG
+DB_CFG --> PG : JDBC
+FLY --> PG : scripts SQL
+
+' ===== Flux événementiel =====
+SERV --> BUS : publier(événement)
+BUS --> SUBS
+SUBS --> REPO : journal d'audit
+SUBS --> SSE
+SSE --> SSE_CLIENT : SSE (push)
+SSE_CLIENT --> PAGES
+
+' ===== Tâches planifiées et asynchrones =====
+SCHED --> SERV : détecte les retards
+SERV --> ASYNC
+ASYNC --> MAIL : SMTP
+/'
+pour comprendre larchitecture hahia chaque couche oash kadir
+Couche	        :     Rôle	:Concepts Java avancés
+Présentation	: reçoit HTTP, vérifie JWT et rôle, convertit les exceptions en codes HTTP	:Exceptions métier
+Métier	:Règles de gestion, calculs, reporting	: State, Strategy, Streams
+Asynchrone et réactive	: Événements, tâches planifiées, e-mails	: Flow, CompletableFuture, ScheduledExecutorService
+Accès aux données	: SQL, transactions, mapping objet-table	:Généricité, annotations, réflexion, JDBC, try-with-resources
+'/
+@enduml
