@@ -1,0 +1,58 @@
+@startuml
+title Clients, produits et stock
+skinparam classAttributeIconSize 0
+hide empty members
+
+enum TypeClient {
+  PARTICULIER
+  PROFESSIONNEL
+}
+enum NatureMouvement {
+  ENTREE
+  SORTIE
+  RETOUR
+  AJUSTEMENT
+}
+
+class Client {
+  - code : String
+  - type : TypeClient
+  - nom : String
+  - delaiPaiementJours : int
+  - remisePct : BigDecimal
+  - plafondEncours : BigDecimal
+  + peutCommander(montant) : boolean
+}
+class Adresse {
+  - rue : String
+  - ville : String
+}
+class Contact {
+  - nom : String
+  - email : String
+}
+class Categorie {
+  - nom : String
+}
+class Produit {
+  - code : String
+  - nom : String
+  - prixVente : BigDecimal
+  - tauxTva : BigDecimal
+  - quantiteStock : int
+  - seuilAlerte : int
+  + estSousSeuil() : boolean
+}
+class MouvementStock {
+  - nature : NatureMouvement
+  - quantite : int
+  - dateMouvement : LocalDateTime
+}
+
+Client --> TypeClient
+Client "1" *-- "*" Adresse
+Client "1" *-- "*" Contact
+Categorie "1" o-- "*" Produit
+Produit "1" -- "*" MouvementStock
+MouvementStock --> NatureMouvement
+@enduml

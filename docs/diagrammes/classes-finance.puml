@@ -1,0 +1,47 @@
+@startuml
+title Facturation et paiements
+skinparam classAttributeIconSize 0
+hide empty members
+
+class Facture {
+  - numero : String
+  - dateEcheance : LocalDate
+  - validee : boolean
+  + totalTtc() : BigDecimal
+  + resteAPayer() : BigDecimal
+  + valider() : void
+}
+class LigneFacture {
+  - quantite : int
+  - prixUnitaire : BigDecimal
+  - tauxTva : BigDecimal
+}
+class Paiement {
+  - datePaiement : LocalDate
+  - montant : BigDecimal
+  - mode : ModePaiement
+}
+class PaiementFacture {
+  - montantAffecte : BigDecimal
+}
+class Relance {
+  - niveau : int
+  - dateRelance : LocalDate
+}
+class Litige {
+  - description : String
+  - etat : String
+}
+class Client
+class Commande
+
+Client "1" -- "*" Facture
+Client "1" -- "*" Paiement
+Commande "1" -- "*" Facture
+Facture "1" *-- "1..*" LigneFacture
+Facture "0..1" <-- "*" Facture : avoir de
+Paiement "1" *-- "1..*" PaiementFacture
+PaiementFacture "*" --> "1" Facture
+Facture "1" -- "*" Relance
+Facture "0..1" -- "*" Litige
+@enduml
