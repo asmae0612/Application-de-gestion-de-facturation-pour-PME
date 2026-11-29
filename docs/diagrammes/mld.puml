@@ -1,0 +1,305 @@
+@startuml
+hide circle
+skinparam linetype ortho
+title MLD - Application de facturation PME
+
+' ===== UTILISATEURS ET AUDIT =====
+entity utilisateur {
+  * id : BIGINT <<PK>>
+  --
+  nom : VARCHAR(100)
+  email : VARCHAR(100) <<UNIQUE>>
+  mot_de_passe_hash : VARCHAR(100)
+  role : VARCHAR(30)
+  actif : BOOLEAN
+}
+
+entity audit_log {
+  * id : BIGINT <<PK>>
+  --
+  # utilisateur_id : BIGINT <<FK>>
+  action : VARCHAR(50)
+  entite : VARCHAR(50)
+  entite_id : BIGINT
+  date_action : TIMESTAMP
+  details : TEXT
+}
+
+' ===== CLIENTS =====
+entity client {
+  * id : BIGINT <<PK>>
+  --
+  code : VARCHAR(20) <<UNIQUE>>
+  type : VARCHAR(15)
+  nom : VARCHAR(100)
+  telephone : VARCHAR(30)
+  email : VARCHAR(100)
+  delai_paiement_jours : INT
+  remise_pct : NUMERIC(5,2)
+  plafond_encours : NUMERIC(12,2)
+  actif : BOOLEAN
+}
+
+entity adresse {
+  * id : BIGINT <<PK>>
+  --
+  # client_id : BIGINT <<FK>>
+  type : VARCHAR(15)
+  rue : VARCHAR(200)
+  ville : VARCHAR(80)
+  code_postal : VARCHAR(10)
+  pays : VARCHAR(50)
+}
+
+entity contact {
+  * id : BIGINT <<PK>>
+  --
+  # client_id : BIGINT <<FK>>
+  nom : VARCHAR(100)
+  fonction : VARCHAR(80)
+  email : VARCHAR(100)
+  telephone : VARCHAR(30)
+}
+
+' ===== PRODUITS ET STOCK =====
+entity categorie {
+  * id : BIGINT <<PK>>
+  --
+  nom : VARCHAR(80)
+}
+
+entity produit {
+  * id : BIGINT <<PK>>
+  --
+  code : VARCHAR(30) <<UNIQUE>>
+  # categorie_id : BIGINT <<FK>>
+  nom : VARCHAR(120)
+  description : TEXT
+  type : VARCHAR(10)
+  prix_vente : NUMERIC(12,2)
+  taux_tva : NUMERIC(5,2)
+  quantite_stock : INT
+  seuil_alerte : INT
+  actif : BOOLEAN
+}
+
+entity grille_tarifaire {
+  * id : BIGINT <<PK>>
+  --
+  nom : VARCHAR(80)
+  remise_pct : NUMERIC(5,2)
+}
+
+entity prix_special {
+  * id : BIGINT <<PK>>
+  --
+  # grille_id : BIGINT <<FK>>
+  # produit_id : BIGINT <<FK>>
+  prix : NUMERIC(12,2)
+}
+
+entity mouvement_stock {
+  * id : BIGINT <<PK>>
+  --
+  # produit_id : BIGINT <<FK>>
+  nature : VARCHAR(15)
+  quantite : INT
+  date_mouvement : TIMESTAMP
+  reference_type : VARCHAR(30)
+  reference_id : BIGINT
+}
+
+' ===== DEVIS =====
+entity devis {
+  * id : BIGINT <<PK>>
+  --
+  numero : VARCHAR(20) <<UNIQUE>>
+  # client_id : BIGINT <<FK>>
+  date_etablissement : DATE
+  date_validite : DATE
+  etat : VARCHAR(20)
+  version_courante : INT
+  total_ht : NUMERIC(12,2)
+  total_tva : NUMERIC(12,2)
+  total_ttc : NUMERIC(12,2)
+}
+
+entity devis_ligne {
+  * id : BIGINT <<PK>>
+  --
+  # devis_id : BIGINT <<FK>>
+  # produit_id : BIGINT <<FK>>
+  quantite : INT
+  prix_unitaire : NUMERIC(12,2)
+  remise_pct : NUMERIC(5,2)
+  taux_tva : NUMERIC(5,2)
+}
+
+entity devis_version {
+  * id : BIGINT <<PK>>
+  --
+  # devis_id : BIGINT <<FK>>
+  numero_version : INT
+  date_version : TIMESTAMP
+  contenu_json : TEXT
+}
+
+' ===== COMMANDES ET LIVRAISONS =====
+entity commande {
+  * id : BIGINT <<PK>>
+  --
+  numero : VARCHAR(20) <<UNIQUE>>
+  # client_id : BIGINT <<FK>>
+  # devis_id : BIGINT <<FK>>
+  date_commande : DATE
+  etat : VARCHAR(25)
+  conditions_livraison : VARCHAR(200)
+}
+
+entity commande_ligne {
+  * id : BIGINT <<PK>>
+  --
+  # commande_id : BIGINT <<FK>>
+  # produit_id : BIGINT <<FK>>
+  quantite_commandee : INT
+  prix_unitaire : NUMERIC(12,2)
+  remise_pct : NUMERIC(5,2)
+  taux_tva : NUMERIC(5,2)
+}
+
+entity livraison {
+  * id : BIGINT <<PK>>
+  --
+  numero : VARCHAR(20) <<UNIQUE>>
+  # commande_id : BIGINT <<FK>>
+  # adresse_id : BIGINT <<FK>>
+  date_livraison : DATE
+}
+
+entity livraison_ligne {
+  * id : BIGINT <<PK>>
+  --
+  # livraison_id : BIGINT <<FK>>
+  # commande_ligne_id : BIGINT <<FK>>
+  quantite_livree : INT
+}
+
+' ===== FACTURATION =====
+entity facture {
+  * id : BIGINT <<PK>>
+  --
+  numero : VARCHAR(20) <<UNIQUE>>
+  # client_id : BIGINT <<FK>>
+  # commande_id : BIGINT <<FK>>
+  # facture_origine_id : BIGINT <<FK>>
+  type : VARCHAR(10)
+  date_emission : DATE
+  date_echeance : DATE
+  total_ht : NUMERIC(12,2)
+  total_tva : NUMERIC(12,2)
+  total_ttc : NUMERIC(12,2)
+  etat : VARCHAR(25)
+  validee : BOOLEAN
+}
+
+entity facture_ligne {
+  * id : BIGINT <<PK>>
+  --
+  # facture_id : BIGINT <<FK>>
+  # produit_id : BIGINT <<FK>>
+  designation : VARCHAR(200)
+  quantite : INT
+  prix_unitaire : NUMERIC(12,2)
+  remise_pct : NUMERIC(5,2)
+  taux_tva : NUMERIC(5,2)
+}
+
+entity paiement {
+  * id : BIGINT <<PK>>
+  --
+  # client_id : BIGINT <<FK>>
+  date_paiement : DATE
+  montant : NUMERIC(12,2)
+  mode : VARCHAR(20)
+  reference_transaction : VARCHAR(60)
+  statut : VARCHAR(15)
+}
+
+entity paiement_facture {
+  * paiement_id : BIGINT <<PK,FK>>
+  * facture_id : BIGINT <<PK,FK>>
+  --
+  montant_affecte : NUMERIC(12,2)
+}
+
+entity relance {
+  * id : BIGINT <<PK>>
+  --
+  # facture_id : BIGINT <<FK>>
+  niveau : INT
+  date_relance : DATE
+  canal : VARCHAR(15)
+}
+
+entity litige {
+  * id : BIGINT <<PK>>
+  --
+  # facture_id : BIGINT <<FK>>
+  # commande_id : BIGINT <<FK>>
+  description : TEXT
+  date_ouverture : DATE
+  etat : VARCHAR(20)
+}
+
+' ===== FOURNISSEURS =====
+entity fournisseur {
+  * id : BIGINT <<PK>>
+  --
+  raison_sociale : VARCHAR(120)
+  adresse : VARCHAR(200)
+  email : VARCHAR(100)
+  telephone : VARCHAR(30)
+}
+
+entity depense {
+  * id : BIGINT <<PK>>
+  --
+  # fournisseur_id : BIGINT <<FK>>
+  categorie : VARCHAR(60)
+  montant : NUMERIC(12,2)
+  date_depense : DATE
+  date_echeance : DATE
+  statut : VARCHAR(15)
+}
+
+' ===== RELATIONS =====
+utilisateur ||--o{ audit_log
+client ||--o{ adresse
+client ||--o{ contact
+client ||--o{ devis
+client ||--o{ commande
+client ||--o{ facture
+client ||--o{ paiement
+categorie ||--o{ produit
+grille_tarifaire ||--o{ prix_special
+produit ||--o{ prix_special
+produit ||--o{ mouvement_stock
+devis ||--|{ devis_ligne
+devis ||--o{ devis_version
+produit ||--o{ devis_ligne
+devis |o--o| commande
+commande ||--|{ commande_ligne
+produit ||--o{ commande_ligne
+commande ||--o{ livraison
+adresse ||--o{ livraison
+livraison ||--|{ livraison_ligne
+commande_ligne ||--o{ livraison_ligne
+commande ||--o{ facture
+facture ||--|{ facture_ligne
+facture |o--o{ facture : "avoir de"
+paiement ||--|{ paiement_facture
+facture ||--o{ paiement_facture
+facture ||--o{ relance
+facture |o--o{ litige
+fournisseur ||--o{ depense
+@enduml
