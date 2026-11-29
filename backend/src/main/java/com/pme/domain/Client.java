@@ -3,6 +3,7 @@ package com.pme.domain;
 import com.pme.orm.Column;
 import com.pme.orm.Id;
 import com.pme.orm.Table;
+import java.math.BigDecimal;
 
 @Table(name = "client")
 public class Client {
@@ -28,6 +29,20 @@ public class Client {
 
     @Column(name = "adresse")
     private String adresse;
+    @Column(name = "ice")
+    private String ice;
+
+    @Column(name = "delai_paiement")
+    private Integer delaiPaiement = 30;
+
+    @Column(name = "remise")
+    private BigDecimal remise = BigDecimal.ZERO;
+
+    @Column(name = "plafond_encours")
+    private BigDecimal plafondEncours;
+
+    @Column(name = "actif")
+    private Boolean actif = true;
 
     public Client() {
     }
@@ -86,5 +101,45 @@ public class Client {
 
     public void setAdresse(String adresse) {
         this.adresse = adresse;
+    }
+
+    public BigDecimal getPlafondEncours() {
+        return plafondEncours;
+    }
+
+    public void setPlafondEncours(BigDecimal plafondEncours) {
+        this.plafondEncours = plafondEncours;
+    }
+
+    public Boolean getActif() {
+        return actif;
+    }
+
+    public void setActif(Boolean actif) {
+        this.actif = actif;
+    }
+
+    public Integer getDelaiPaiement() {
+        return delaiPaiement;
+    }
+
+    public void setDelaiPaiement(Integer delaiPaiement) {
+        this.delaiPaiement = delaiPaiement;
+    }
+
+    public String getIce() {
+        return ice;
+    }
+
+    public void setIce(String ice) {
+        this.ice = ice;
+    }
+
+    public BigDecimal getRemise() {
+        return remise;
+    }
+
+    public void setRemise(BigDecimal remise) {
+        this.remise = remise;
     }
 }
