@@ -13,7 +13,9 @@ public class Database {
     public static synchronized DataSource getDataSource() {
         if (dataSource == null) {
             HikariConfig config = new HikariConfig();
-            config.setJdbcUrl(System.getenv().getOrDefault("DB_URL", "jdbc:postgresql://localhost:5433/facturation"));            config.setUsername(System.getenv().getOrDefault("DB_USER", "admin"));
+            config.setJdbcUrl(System.getenv().getOrDefault(
+                    "DB_URL", "jdbc:postgresql://localhost:5433/facturation?sslmode=disable"));
+            config.setUsername(System.getenv().getOrDefault("DB_USER", "admin"));
             config.setPassword(System.getenv().getOrDefault("DB_PASSWORD", "admin"));
             config.setMaximumPoolSize(10);
             dataSource = new HikariDataSource(config);

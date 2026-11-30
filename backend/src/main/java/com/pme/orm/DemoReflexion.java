@@ -1,7 +1,6 @@
 package com.pme.orm;
 
 import com.pme.domain.Client;
-
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
