@@ -5,6 +5,7 @@ services:
       POSTGRES_DB: facturation
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: admin
+      URL : jdbc:postgresql://localhost:5433/facturation
     ports: ["5433:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
   mailhog:
