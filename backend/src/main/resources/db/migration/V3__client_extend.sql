@@ -4,13 +4,7 @@ CREATE TABLE client (
                         type       VARCHAR(20)  NOT NULL CHECK (type IN ('PARTICULIER', 'PROFESSIONNEL')),
                         nom        VARCHAR(150) NOT NULL,
                         prenom     VARCHAR(100),
-                        email      V#DataSourceSettings#
-                            #LocalDataSource: facturation@localhost
-#BEGIN#
-<data-source source="LOCAL" name="facturation@localhost" uuid="ee9d9287-7af8-4bc7-987a-2f9ee8e2c5e6"><database-info product="PostgreSQL" version="16.16 (Debian 16.16-1.pgdg13+1)" jdbc-version="4.2" driver-name="PostgreSQL JDBC Driver" driver-version="42.7.13" dbms="POSTGRES" exact-version="16.16" exact-driver-version="42.7"><identifier-quote-string>&quot;</identifier-quote-string></database-info><case-sensitivity plain-identifiers="lower" quoted-identifiers="exact"/><driver-ref>postgresql</driver-ref><synchronize>true</synchronize><jdbc-driver>org.postgresql.Driver</jdbc-driver><jdbc-url>jdbc:postgresql://localhost:5433/facturation</jdbc-url><jdbc-additional-properties><property name="com.intellij.clouds.kubernetes.db.host.port"/><property name="com.intellij.clouds.kubernetes.db.enabled" value="false"/><property name="com.intellij.clouds.kubernetes.db.container.port"/></jdbc-additional-properties><secret-storage>master_key</secret-storage><user-name>admin</user-name><schema-mapping><introspection-scope><node kind="database" qname="@"><node kind="schema" qname="@"/></node></introspection-scope></schema-mapping><working-dir>$ProjectFileDir$</working-dir></data-source>
-#END#
-
-ARCHAR(150),
+                        email      VARCHAR(150),
                         telephone  VARCHAR(30),
                         adresse    VARCHAR(255),
                         ville      VARCHAR(100),
