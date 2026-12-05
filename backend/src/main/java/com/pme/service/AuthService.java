@@ -24,6 +24,8 @@ public class AuthService {
         Utilisateur u = repo.findByLogin(login.trim())
                 .orElseThrow(() -> new AppException(401, "Identifiants invalides"));
 
+        System.out.println("Login: " + u.getUsername() + " | Hash lu: [" + u.getPasswordHash() + "]");
+
         if (!BCrypt.checkpw(password, u.getPasswordHash()))
             throw new AppException(401, "Identifiants invalides");
         if (!Boolean.TRUE.equals(u.getActif()))
