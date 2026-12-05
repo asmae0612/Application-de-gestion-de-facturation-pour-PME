@@ -2,16 +2,20 @@ package com.pme.service;
 
 import com.pme.domain.Client;
 import com.pme.exception.AppException;
+import com.pme.orm.Transaction;
 import com.pme.repository.ClientRepository;
 
+import javax.sql.DataSource;
 import java.util.List;
 
 public class ClientService {
 
     private final ClientRepository repo;
+    private final DataSource ds;
 
-    public ClientService(ClientRepository repo) {
+    public ClientService(ClientRepository repo, DataSource ds) {
         this.repo = repo;
+        this.ds = ds;
     }
 
     public List<Client> findAll() {
@@ -26,10 +30,14 @@ public class ClientService {
         verifier(c);
         c.setId(null);
         c.setActif(true);
-        c.setCode("T" + System.nanoTime());                // code provisoire
-        repo.save(c);                                      // INSERT : on récupère l'id
-        c.setCode(String.format("CLI-%03d", c.getId()));   // CLI-001, CLI-002...
-        return repo.save(c);                               // UPDATE du code
+        c.setCode("T" + System.nanoTime());                    // code provisoire
+
+        // Les deux écritures réussissent ensemble ou sont annulées ensemble
+        return Transaction.run(ds, conn -> {
+            repo.save(conn, c);                                // INSERT : on récupère l'id
+            c.setCode(String.format("CLI-%03d", c.getId()));   // CLI-001, CLI-002...
+            return repo.save(conn, c);                         // UPDATE du code
+        });
     }
 
     public Client update(int id, Client data) {
@@ -47,7 +55,6 @@ public class ClientService {
         return repo.save(c);
     }
 
-    // On ne supprime jamais un client : il a un historique
     public void deactivate(int id) {
         Client c = findById(id);
         c.setActif(false);
