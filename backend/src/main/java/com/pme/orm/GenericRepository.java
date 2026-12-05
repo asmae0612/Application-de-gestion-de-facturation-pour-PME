@@ -49,16 +49,49 @@ public class GenericRepository<T, ID> {
         this.idField = foundId;
     }
 
-    // ---------- Opérations publiques ----------
+    // ---------- Version simple : ouvre sa propre connexion ----------
 
     public T save(T entity) {
-        return get(idField, entity) == null ? insert(entity) : update(entity);
+        try (Connection c = dataSource.getConnection()) {
+            return save(c, entity);
+        } catch (SQLException e) {
+            throw new RepositoryException("Erreur de connexion (" + table + ")", e);
+        }
     }
 
     public Optional<T> findById(ID id) {
+        try (Connection c = dataSource.getConnection()) {
+            return findById(c, id);
+        } catch (SQLException e) {
+            throw new RepositoryException("Erreur de connexion (" + table + ")", e);
+        }
+    }
+
+    public List<T> findAll() {
+        try (Connection c = dataSource.getConnection()) {
+            return findAll(c);
+        } catch (SQLException e) {
+            throw new RepositoryException("Erreur de connexion (" + table + ")", e);
+        }
+    }
+
+    public boolean deleteById(ID id) {
+        try (Connection c = dataSource.getConnection()) {
+            return deleteById(c, id);
+        } catch (SQLException e) {
+            throw new RepositoryException("Erreur de connexion (" + table + ")", e);
+        }
+    }
+
+    // ---------- Version transactionnelle : utilise la connexion reçue ----------
+
+    public T save(Connection c, T entity) {
+        return get(idField, entity) == null ? insert(c, entity) : update(c, entity);
+    }
+
+    public Optional<T> findById(Connection c, ID id) {
         String sql = "SELECT * FROM " + table + " WHERE " + col(idField) + " = ?";
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setObject(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(map(rs)) : Optional.empty();
@@ -68,11 +101,10 @@ public class GenericRepository<T, ID> {
         }
     }
 
-    public List<T> findAll() {
+    public List<T> findAll(Connection c) {
         String sql = "SELECT * FROM " + table + " ORDER BY " + col(idField);
         List<T> result = new ArrayList<>();
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql);
+        try (PreparedStatement ps = c.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 result.add(map(rs));
@@ -83,10 +115,9 @@ public class GenericRepository<T, ID> {
         }
     }
 
-    public boolean deleteById(ID id) {
+    public boolean deleteById(Connection c, ID id) {
         String sql = "DELETE FROM " + table + " WHERE " + col(idField) + " = ?";
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setObject(1, id);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
@@ -96,13 +127,12 @@ public class GenericRepository<T, ID> {
 
     // ---------- Méthodes internes ----------
 
-    private T insert(T entity) {
+    private T insert(Connection c, T entity) {
         String cols = columnFields.stream().map(this::col).collect(Collectors.joining(", "));
         String marks = columnFields.stream().map(f -> "?").collect(Collectors.joining(", "));
         String sql = "INSERT INTO " + table + " (" + cols + ") VALUES (" + marks + ") RETURNING " + col(idField);
 
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < columnFields.size(); i++) {
                 ps.setObject(i + 1, get(columnFields.get(i), entity));
             }
@@ -116,12 +146,11 @@ public class GenericRepository<T, ID> {
         }
     }
 
-    private T update(T entity) {
+    private T update(Connection c, T entity) {
         String sets = columnFields.stream().map(f -> col(f) + " = ?").collect(Collectors.joining(", "));
         String sql = "UPDATE " + table + " SET " + sets + " WHERE " + col(idField) + " = ?";
 
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < columnFields.size(); i++) {
                 ps.setObject(i + 1, get(columnFields.get(i), entity));
             }
@@ -137,7 +166,13 @@ public class GenericRepository<T, ID> {
         try {
             T obj = type.getDeclaredConstructor().newInstance();
             for (Field f : allFields) {
-                set(f, obj, rs.getObject(col(f), f.getType()));
+                Object value;
+                if (f.getType() == String.class) {
+                    value = rs.getString(col(f));   // marche pour varchar, text et jsonb
+                } else {
+                    value = rs.getObject(col(f), f.getType());
+                }
+                set(f, obj, value);
             }
             return obj;
         } catch (ReflectiveOperationException | SQLException e) {

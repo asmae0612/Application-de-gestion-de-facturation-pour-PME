@@ -70,7 +70,7 @@ public class Main {
         authService.creerAdminSiVide();
 
         AuditService auditService = new AuditService(auditLogRepository);
-        ClientService clientService = new ClientService(clientRepository);
+        ClientService clientService = new ClientService(clientRepository, ds);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
 
         // Contrôleurs
