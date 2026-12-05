@@ -8,15 +8,19 @@ import com.pme.config.Database;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
 import com.pme.controller.ClientController;
+import com.pme.controller.ProduitController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
+import com.pme.repository.AuditLogRepository;
 import com.pme.repository.ClientRepository;
+import com.pme.repository.ProduitRepository;
 import com.pme.repository.UtilisateurRepository;
 import com.pme.security.AccessManager;
 import com.pme.security.JwtUtil;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
 import com.pme.service.ClientService;
+import com.pme.service.ProduitService;
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -37,32 +41,43 @@ public class Main {
         Javalin app = Javalin.create(config -> {
             config.jsonMapper(new JavalinJackson(mapper, false));
             config.bundledPlugins.enableCors(cors ->
-                    cors.addRule(rule -> rule.allowHost("http://localhost:5173")));
+                    cors.addRule(rule -> rule.allowHost("localhost:5173", "127.0.0.1:5173")));
         });
 
-        // Erreurs : 400, 401, 403, 404 (AppException) et 500 (base de données)
-        app.exception(AppException.class,
-                (e, ctx) -> ctx.status(e.status).json(Map.of("error", e.getMessage())));
+        // Erreurs métier (AppException) et erreurs base de données (RepositoryException)
+        app.exception(AppException.class, (e, ctx) ->
+                ctx.status(e.status).json(Map.of("error", e.getMessage() != null ? e.getMessage() : "Erreur")));
+
         app.exception(RepositoryException.class, (e, ctx) -> {
             e.printStackTrace();
-            ctx.status(500).json(Map.of("error", "Erreur interne"));
+            ctx.status(500).json(Map.of("error", "Erreur interne base de donnees"));
         });
 
-        // Sécurité : toutes les routes /api/* demandent un token
+        // Sécurité : toutes les routes /api/* passent par AccessManager
         JwtUtil jwt = new JwtUtil();
         app.before("/api/*", new AccessManager(jwt)::check);
 
-        // Routes
+        // Route de santé
         app.get("/api/health", ctx -> ctx.json(Map.of("status", "ok")));
 
-        AuthService authService = new AuthService(new UtilisateurRepository(ds), jwt);
+        // Repositories & Services
+        UtilisateurRepository utilisateurRepository = new UtilisateurRepository(ds);
+        AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
+        ClientRepository clientRepository = new ClientRepository(ds);
+        ProduitRepository produitRepository = new ProduitRepository(ds);
+
+        AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
+
+        AuditService auditService = new AuditService(auditLogRepository);
+        ClientService clientService = new ClientService(clientRepository);
+        ProduitService produitService = new ProduitService(produitRepository, auditService);
+
+        // Contrôleurs
         new AuthController(authService).register(app);
-
-        AuditService auditService = new AuditService(ds);
         new AuditController(auditService).register(app);
-
-        new ClientController(new ClientService(new ClientRepository(ds)), auditService).register(app);
+        new ClientController(clientService, auditService).register(app);
+        new ProduitController(produitService).register(app);
 
         app.start(7070);
     }

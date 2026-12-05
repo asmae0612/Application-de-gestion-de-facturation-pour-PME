@@ -5,6 +5,7 @@ import com.pme.orm.Id;
 import com.pme.orm.Table;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Table(name = "produit")
 public class Produit {
@@ -38,52 +39,18 @@ public class Produit {
     private Integer quantiteStock = 0;
 
     @Column(name = "seuil_alerte")
-    private Integer seuilAlerte = 0;
+    private Integer seuilAlerte = 5;
 
     @Column(name = "actif")
     private Boolean actif = true;
 
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
     public Produit() {
-    }
-
-    public Boolean getActif() {
-        return actif;
-    }
-
-    public void setActif(Boolean actif) {
-        this.actif = actif;
-    }
-
-    public Integer getCategorieId() {
-        return categorieId;
-    }
-
-    public void setCategorieId(Integer categorieId) {
-        this.categorieId = categorieId;
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public void setCode(String code) {
-        this.code = code;
-    }
-
-    public String getDescription() {
-        return description;
-    }
-
-    public void setDescription(String description) {
-        this.description = description;
-    }
-
-    public Boolean getGereEnStock() {
-        return gereEnStock;
-    }
-
-    public void setGereEnStock(Boolean gereEnStock) {
-        this.gereEnStock = gereEnStock;
     }
 
     public Integer getId() {
@@ -94,6 +61,14 @@ public class Produit {
         this.id = id;
     }
 
+    public String getCode() {
+        return code;
+    }
+
+    public void setCode(String code) {
+        this.code = code;
+    }
+
     public String getNom() {
         return nom;
     }
@@ -102,12 +77,44 @@ public class Produit {
         this.nom = nom;
     }
 
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public Integer getCategorieId() {
+        return categorieId;
+    }
+
+    public void setCategorieId(Integer categorieId) {
+        this.categorieId = categorieId;
+    }
+
     public BigDecimal getPrixVente() {
         return prixVente;
     }
 
     public void setPrixVente(BigDecimal prixVente) {
         this.prixVente = prixVente;
+    }
+
+    public BigDecimal getTauxTva() {
+        return tauxTva;
+    }
+
+    public void setTauxTva(BigDecimal tauxTva) {
+        this.tauxTva = tauxTva;
+    }
+
+    public Boolean getGereEnStock() {
+        return gereEnStock;
+    }
+
+    public void setGereEnStock(Boolean gereEnStock) {
+        this.gereEnStock = gereEnStock;
     }
 
     public Integer getQuantiteStock() {
@@ -126,11 +133,27 @@ public class Produit {
         this.seuilAlerte = seuilAlerte;
     }
 
-    public BigDecimal getTauxTva() {
-        return tauxTva;
+    public Boolean getActif() {
+        return actif;
     }
 
-    public void setTauxTva(BigDecimal tauxTva) {
-        this.tauxTva = tauxTva;
+    public void setActif(Boolean actif) {
+        this.actif = actif;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(LocalDateTime updatedAt) {
+        this.updatedAt = updatedAt;
     }
 }

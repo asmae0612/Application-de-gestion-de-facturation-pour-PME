@@ -1,0 +1,111 @@
+package com.pme.service;
+
+import com.pme.domain.Produit;
+import com.pme.exception.AppException;
+import com.pme.repository.ProduitRepository;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.List;
+
+public class ProduitService {
+
+    private static final int SEUIL_STOCK_BAS_DEFAUT = 5;
+    private static final int SEUIL_REMISE_GROS = 20;
+    private static final BigDecimal REMISE_GROS_POURCENT = new BigDecimal("10");
+
+    private final ProduitRepository repo;
+    private final AuditService auditService;
+
+    public ProduitService(ProduitRepository repo, AuditService auditService) {
+        this.repo = repo;
+        this.auditService = auditService;
+    }
+
+    public List<Produit> findAll() {
+        return repo.findAll();
+    }
+
+    public Produit findById(int id) {
+        return repo.findById(id)
+                .orElseThrow(() -> new AppException(404, "Produit introuvable : " + id));
+    }
+
+    public Produit create(Produit p, Integer userId) {
+        if (p.getNom() == null || p.getNom().isBlank()) {
+            throw new AppException(400, "Le nom du produit est obligatoire");
+        }
+        p.setId(null);
+        p.setActif(true);
+        if (p.getGereEnStock() == null) p.setGereEnStock(true);
+        if (p.getQuantiteStock() == null) p.setQuantiteStock(0);
+        if (p.getSeuilAlerte() == null) p.setSeuilAlerte(SEUIL_STOCK_BAS_DEFAUT);
+        if (p.getTauxTva() == null) p.setTauxTva(new BigDecimal("20"));
+        p.setCreatedAt(LocalDateTime.now());
+        p.setUpdatedAt(LocalDateTime.now());
+
+        p.setCode("T" + System.nanoTime());
+        repo.save(p);
+        p.setCode(String.format("PRD-%03d", p.getId()));
+        Produit saved = repo.save(p);
+
+        auditService.log(userId, "CREATE", "Produit", saved.getId(), "Creation produit " + saved.getCode());
+        return saved;
+    }
+
+    public Produit update(int id, Produit data, Integer userId) {
+        Produit p = findById(id);
+        if (data.getNom() != null && !data.getNom().isBlank()) {
+            p.setNom(data.getNom());
+        }
+        if (data.getDescription() != null) p.setDescription(data.getDescription());
+        if (data.getCategorieId() != null) p.setCategorieId(data.getCategorieId());
+        if (data.getPrixVente() != null) p.setPrixVente(data.getPrixVente());
+        if (data.getTauxTva() != null) p.setTauxTva(data.getTauxTva());
+        if (data.getGereEnStock() != null) p.setGereEnStock(data.getGereEnStock());
+        if (data.getSeuilAlerte() != null) p.setSeuilAlerte(data.getSeuilAlerte());
+        p.setUpdatedAt(LocalDateTime.now());
+
+        Produit saved = repo.save(p);
+        auditService.log(userId, "UPDATE", "Produit", saved.getId(), "Mise a jour produit " + saved.getCode());
+        return saved;
+    }
+
+    public void deactivate(int id, Integer userId) {
+        Produit p = findById(id);
+        p.setActif(false);
+        p.setUpdatedAt(LocalDateTime.now());
+        repo.save(p);
+        auditService.log(userId, "DEACTIVATE", "Produit", id, "Desactivation produit " + p.getCode());
+    }
+
+    public List<Produit> getAlertesStockBas() {
+        return repo.findAll().stream()
+                .filter(p -> Boolean.TRUE.equals(p.getActif()))
+                .filter(p -> Boolean.TRUE.equals(p.getGereEnStock()))
+                .filter(p -> {
+                    int seuil = (p.getSeuilAlerte() != null && p.getSeuilAlerte() > 0)
+                            ? p.getSeuilAlerte()
+                            : SEUIL_STOCK_BAS_DEFAUT;
+                    int qte = p.getQuantiteStock() != null ? p.getQuantiteStock() : 0;
+                    return qte < seuil;
+                })
+                .toList();
+    }
+
+    public BigDecimal calculerRemiseGrille(int quantite) {
+        if (quantite > SEUIL_REMISE_GROS) {
+            return REMISE_GROS_POURCENT;
+        }
+        return BigDecimal.ZERO;
+    }
+
+    public BigDecimal calculerPrixUnitaireAvecRemise(BigDecimal prixUnitaire, int quantite) {
+        BigDecimal remisePct = calculerRemiseGrille(quantite);
+        BigDecimal facteur = BigDecimal.ONE.subtract(
+                remisePct.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)
+        );
+        return prixUnitaire.multiply(facteur).setScale(2, RoundingMode.HALF_UP);
+    }
+}

@@ -12,6 +12,6 @@ public class AuditController {
     }
 
     public void register(Javalin app) {
-        app.get("/api/audit", ctx -> ctx.json(service.recent()));
+        app.get("/api/audit", ctx -> ctx.json(service.findAll()));
     }
 }
