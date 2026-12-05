@@ -134,7 +134,7 @@ public class GenericRepository<T, ID> {
 
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < columnFields.size(); i++) {
-                ps.setObject(i + 1, get(columnFields.get(i), entity), columnFields.get(i).getName().equals("details") ? java.sql.Types.OTHER : java.sql.Types.NULL);
+                ps.setObject(i + 1, get(columnFields.get(i), entity));
             }
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
