@@ -35,13 +35,25 @@ public class AccessManager {
         ctx.attribute("userId", Integer.valueOf(claims.getSubject()));
         ctx.attribute("role", role);
 
-        // Règles par rôle (les autres modules ajouteront les leurs ici)
+        // Règles par rôle
         boolean ecriture = ctx.method() != HandlerType.GET;
         if (path.startsWith("/api/clients") && ecriture
-                && !role.equals("ADMIN") && !role.equals("RESPONSABLE_COMMERCIAL")) {
+                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
             throw new AppException(403, "Acces refuse");
         }
-        if (path.startsWith("/api/audit") && !role.equals("ADMIN")) {
+        if (path.startsWith("/api/audit") && !"ADMIN".equals(role)) {
+            throw new AppException(403, "Acces refuse");
+        }
+        if (path.startsWith("/api/stock") && ecriture
+                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
+            throw new AppException(403, "Acces refuse");
+        }
+        if (path.startsWith("/api/devis") && ecriture
+                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
+            throw new AppException(403, "Acces refuse");
+        }
+        if (path.startsWith("/api/produits") && ecriture
+                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
             throw new AppException(403, "Acces refuse");
         }
     }

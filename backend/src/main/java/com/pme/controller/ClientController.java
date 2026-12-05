@@ -39,6 +39,9 @@ public class ClientController {
             ctx.status(204);
         });
     }
+    private String json(String texte) {
+        return "\"" + texte.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
 
     private int id(Context ctx) {
         return ctx.pathParamAsClass("id", Integer.class).get();

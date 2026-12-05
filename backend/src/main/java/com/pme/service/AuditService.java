@@ -1,4 +1,6 @@
 package com.pme.service;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.pme.domain.AuditLog;
 import com.pme.repository.AuditLogRepository;
@@ -8,6 +10,7 @@ import java.util.List;
 public class AuditService {
 
     private final AuditLogRepository repo;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     public AuditService(AuditLogRepository repo) {
         this.repo = repo;
@@ -21,11 +24,19 @@ public class AuditService {
             trace.setAction(action);
             trace.setEntite(entite);
             trace.setEntiteId(entiteId != null ? String.valueOf(entiteId) : null);
-            trace.setDetails(details);
+            trace.setDetails(toJson(details));
             trace.setCreatedAt(LocalDateTime.now());
             repo.save(trace);
         } catch (Exception e) {
             e.printStackTrace(); // l'audit ne doit jamais bloquer le reste
+        }
+    }
+    // Transforme un texte simple en JSON valide : CLI-005 Test  ->  "CLI-005 Test"
+    private String toJson(String texte) {
+        try {
+            return JSON.writeValueAsString(texte == null ? "" : texte);
+        } catch (JsonProcessingException e) {
+            return "\"\"";
         }
     }
 

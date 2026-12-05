@@ -8,11 +8,15 @@ import com.pme.config.Database;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
 import com.pme.controller.ClientController;
+import com.pme.controller.DevisController;
 import com.pme.controller.ProduitController;
+import com.pme.controller.StockController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
 import com.pme.repository.AuditLogRepository;
 import com.pme.repository.ClientRepository;
+import com.pme.repository.DevisRepository;
+import com.pme.repository.MouvementStockRepository;
 import com.pme.repository.ProduitRepository;
 import com.pme.repository.UtilisateurRepository;
 import com.pme.security.AccessManager;
@@ -20,7 +24,9 @@ import com.pme.security.JwtUtil;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
 import com.pme.service.ClientService;
+import com.pme.service.DevisService;
 import com.pme.service.ProduitService;
+import com.pme.service.StockService;
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -65,19 +71,24 @@ public class Main {
         AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
         ClientRepository clientRepository = new ClientRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
+        DevisRepository devisRepository = new DevisRepository(ds);
 
         AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
 
         AuditService auditService = new AuditService(auditLogRepository);
-        ClientService clientService = new ClientService(clientRepository);
+        ClientService clientService = new ClientService(clientRepository, ds);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
+        StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
+        DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
 
         // Contrôleurs
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
         new ClientController(clientService, auditService).register(app);
         new ProduitController(produitService).register(app);
+        new StockController(stockService).register(app);
+        new DevisController(devisService).register(app);
 
         app.start(7070);
     }
