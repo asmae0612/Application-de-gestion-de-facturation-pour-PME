@@ -21,6 +21,10 @@ import com.pme.service.AuditService;
 import com.pme.service.AuthService;
 import com.pme.service.ClientService;
 import com.pme.service.ProduitService;
+import com.pme.controller.StockController;
+import com.pme.repository.MouvementStockRepository;
+import com.pme.service.StockService;
+
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -72,12 +76,14 @@ public class Main {
         AuditService auditService = new AuditService(auditLogRepository);
         ClientService clientService = new ClientService(clientRepository, ds);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
+        StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
 
         // Contrôleurs
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
         new ClientController(clientService, auditService).register(app);
         new ProduitController(produitService).register(app);
+        new StockController(stockService).register(app);
 
         app.start(7070);
     }

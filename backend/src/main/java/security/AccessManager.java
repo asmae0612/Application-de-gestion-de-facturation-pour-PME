@@ -44,5 +44,9 @@ public class AccessManager {
         if (path.startsWith("/api/audit") && !role.equals("ADMIN")) {
             throw new AppException(403, "Acces refuse");
         }
+        if (path.startsWith("/api/stock") && ecriture
+                && !role.equals("ADMIN") && !role.equals("RESPONSABLE_COMMERCIAL")) {
+            throw new AppException(403, "Acces refuse");
+        }
     }
 }
