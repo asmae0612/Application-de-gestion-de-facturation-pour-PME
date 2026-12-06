@@ -1,11 +1,16 @@
+import { useQuery } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
-
-const donnees = [
-  { id: 1, code: "CLI001", nom: "Atlas SARL", type: "PROFESSIONNEL", email: "contact@atlas.ma" },
-  { id: 2, code: "CLI002", nom: "Sara Benali", type: "PARTICULIER", email: "sara@mail.com" },
-];
+import { api } from "../api/client";
 
 export default function Clients() {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["clients"],
+    queryFn: () => api("/api/clients"),
+  });
+
+  if (isLoading) return <p>Chargement...</p>;
+  if (error) return <p style={{ color: "red" }}>{error.message}</p>;
+
   return (
     <>
       <h1>Clients</h1>
@@ -16,7 +21,7 @@ export default function Clients() {
           { cle: "type", titre: "Type" },
           { cle: "email", titre: "E-mail" },
         ]}
-        lignes={donnees}
+        lignes={data}
       />
     </>
   );
