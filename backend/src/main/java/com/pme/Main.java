@@ -76,6 +76,7 @@ public class Main {
         AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
 
+
         AuditService auditService = new AuditService(auditLogRepository);
         ClientService clientService = new ClientService(clientRepository, ds);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
