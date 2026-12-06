@@ -51,6 +51,8 @@ public class DevisController {
             Integer userId = extractUserId(ctx);
             ctx.json(service.changeEtat(id, etat, userId));
         });
+        app.get("/api/devis/{id}/versions", ctx ->
+                ctx.json(service.versions(Integer.parseInt(ctx.pathParam("id")))));
     }
 
     private Integer extractUserId(io.javalin.http.Context ctx) {
