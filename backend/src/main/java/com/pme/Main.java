@@ -27,6 +27,10 @@ import com.pme.service.ClientService;
 import com.pme.service.DevisService;
 import com.pme.service.ProduitService;
 import com.pme.service.StockService;
+import com.pme.controller.CommandeController;
+import com.pme.repository.CommandeRepository;
+import com.pme.service.CommandeService;
+
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -82,6 +86,8 @@ public class Main {
         ProduitService produitService = new ProduitService(produitRepository, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
+        CommandeService commandeService = new CommandeService(new CommandeRepository(ds), clientRepository, devisService, ds, auditService);
+
 
         // Contrôleurs
         new AuthController(authService).register(app);
@@ -90,6 +96,7 @@ public class Main {
         new ProduitController(produitService).register(app);
         new StockController(stockService).register(app);
         new DevisController(devisService).register(app);
+        new CommandeController(commandeService).register(app);
 
         app.start(7070);
     }
