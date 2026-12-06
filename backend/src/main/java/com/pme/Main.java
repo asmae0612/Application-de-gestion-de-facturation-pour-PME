@@ -50,8 +50,9 @@ public class Main {
 
         Javalin app = Javalin.create(config -> {
             config.jsonMapper(new JavalinJackson(mapper, false));
-            config.bundledPlugins.enableCors(cors ->
-                    cors.addRule(rule -> rule.allowHost("localhost:5173", "127.0.0.1:5173")));
+            config.bundledPlugins.enableCors(cors -> cors.addRule(rule -> {
+                rule.allowHost("http://localhost:5173", "http://127.0.0.1:5173");
+            }));
         });
 
         // Erreurs métier (AppException) et erreurs base de données (RepositoryException)
