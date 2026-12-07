@@ -8,14 +8,22 @@ import com.pme.config.Database;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
 import com.pme.controller.ClientController;
+import com.pme.controller.CommandeController;
+import com.pme.controller.CommandeLigneController;
 import com.pme.controller.DevisController;
+import com.pme.controller.FactureController;
+import com.pme.controller.FactureLigneController;
 import com.pme.controller.ProduitController;
 import com.pme.controller.StockController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
 import com.pme.repository.AuditLogRepository;
 import com.pme.repository.ClientRepository;
+import com.pme.repository.CommandeLigneRepository;
+import com.pme.repository.CommandeRepository;
 import com.pme.repository.DevisRepository;
+import com.pme.repository.FactureLigneRepository;
+import com.pme.repository.FactureRepository;
 import com.pme.repository.MouvementStockRepository;
 import com.pme.repository.ProduitRepository;
 import com.pme.repository.UtilisateurRepository;
@@ -24,13 +32,13 @@ import com.pme.security.JwtUtil;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
 import com.pme.service.ClientService;
+import com.pme.service.CommandeLigneService;
+import com.pme.service.CommandeService;
 import com.pme.service.DevisService;
+import com.pme.service.FactureLigneService;
+import com.pme.service.FactureService;
 import com.pme.service.ProduitService;
 import com.pme.service.StockService;
-import com.pme.controller.CommandeController;
-import com.pme.repository.CommandeRepository;
-import com.pme.service.CommandeService;
-
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -70,24 +78,33 @@ public class Main {
         // Route de santé
         app.get("/api/health", ctx -> ctx.json(Map.of("status", "ok")));
 
-        // Repositories & Services
+        // Repositories
         UtilisateurRepository utilisateurRepository = new UtilisateurRepository(ds);
         AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
         ClientRepository clientRepository = new ClientRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
         DevisRepository devisRepository = new DevisRepository(ds);
+        CommandeRepository commandeRepository = new CommandeRepository(ds);
+        CommandeLigneRepository commandeLigneRepository = new CommandeLigneRepository(ds);
+        FactureRepository factureRepository = new FactureRepository(ds);
+        FactureLigneRepository factureLigneRepository = new FactureLigneRepository(ds);
 
+        // Services
         AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
-
 
         AuditService auditService = new AuditService(auditLogRepository);
         ClientService clientService = new ClientService(clientRepository, ds);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
-        CommandeService commandeService = new CommandeService(new CommandeRepository(ds), clientRepository, devisService, ds, auditService);
-
+        CommandeService commandeService = new CommandeService(commandeRepository, clientRepository, devisService, ds, auditService);
+        CommandeLigneService commandeLigneService = new CommandeLigneService(
+                commandeRepository, commandeLigneRepository, produitRepository, ds, auditService);
+        FactureService factureService = new FactureService(
+                factureRepository, factureLigneRepository, commandeRepository, commandeLigneRepository, ds, auditService);
+        FactureLigneService factureLigneService = new FactureLigneService(
+                factureRepository, factureLigneRepository, ds, auditService);
 
         // Contrôleurs
         new AuthController(authService).register(app);
@@ -97,6 +114,9 @@ public class Main {
         new StockController(stockService).register(app);
         new DevisController(devisService).register(app);
         new CommandeController(commandeService).register(app);
+        new CommandeLigneController(commandeLigneService).register(app);
+        new FactureController(factureService).register(app);
+        new FactureLigneController(factureLigneService).register(app);
 
         app.start(7070);
     }

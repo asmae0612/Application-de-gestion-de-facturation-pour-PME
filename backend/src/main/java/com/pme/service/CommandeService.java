@@ -103,6 +103,11 @@ public class CommandeService {
 
     public Commande changeEtat(int id, String nouvelEtat, Integer userId) {
         Commande c = findById(id);
+
+        // FACTUREE se met automatiquement quand la facture est validée (FactureService.valider)
+        if ("FACTUREE".equals(nouvelEtat))
+            throw new AppException(400, "L'état FACTUREE se met automatiquement à la validation de la facture");
+
         Set<String> suivants = TRANSITIONS.get(c.getEtat());
         if (nouvelEtat == null || suivants == null || !suivants.contains(nouvelEtat))
             throw new AppException(400, "Passage impossible : " + c.getEtat() + " -> " + nouvelEtat);

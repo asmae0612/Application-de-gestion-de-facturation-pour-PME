@@ -3,9 +3,11 @@ package com.pme.domain;
 import com.pme.orm.Column;
 import com.pme.orm.Id;
 import com.pme.orm.Table;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Table(name = "facture")
 public class Facture {
@@ -17,11 +19,11 @@ public class Facture {
     @Column(name = "numero")
     private String numero;
 
-    @Column(name = "client_id")
-    private Integer clientId;
-
     @Column(name = "commande_id")
     private Integer commandeId;
+
+    @Column(name = "client_id")
+    private Integer clientId;
 
     @Column(name = "date_emission")
     private LocalDate dateEmission;
@@ -30,71 +32,126 @@ public class Facture {
     private LocalDate dateEcheance;
 
     @Column(name = "statut")
-    private String statut;
+    private String statut = "BROUILLON";
 
     @Column(name = "total_ht")
-    private BigDecimal totalHt = BigDecimal.ZERO;
+    private BigDecimal montantHt = BigDecimal.ZERO;
 
     @Column(name = "total_tva")
-    private BigDecimal totalTva = BigDecimal.ZERO;
+    private BigDecimal montantTva = BigDecimal.ZERO;
 
     @Column(name = "total_ttc")
-    private BigDecimal totalTtc = BigDecimal.ZERO;
+    private BigDecimal montantTtc = BigDecimal.ZERO;
 
     @Column(name = "montant_paye")
     private BigDecimal montantPaye = BigDecimal.ZERO;
 
-    @Column(name = "notes")
-    private String notes;
-
-    @Column(name = "created_at")
-    private LocalDateTime createdAt;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    // Non stocké en base : chargé/renvoyé dans le JSON
+    private List<FactureLigne> lignes = new ArrayList<>();
 
     public Facture() {
     }
 
-    public Integer getClientId() { return clientId; }
-    public void setClientId(Integer clientId) { this.clientId = clientId; }
+    public Integer getId() {
+        return id;
+    }
 
-    public Integer getCommandeId() { return commandeId; }
-    public void setCommandeId(Integer commandeId) { this.commandeId = commandeId; }
+    public void setId(Integer id) {
+        this.id = id;
+    }
 
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public String getNumero() {
+        return numero;
+    }
 
-    public LocalDate getDateEcheance() { return dateEcheance; }
-    public void setDateEcheance(LocalDate dateEcheance) { this.dateEcheance = dateEcheance; }
+    public void setNumero(String numero) {
+        this.numero = numero;
+    }
 
-    public LocalDate getDateEmission() { return dateEmission; }
-    public void setDateEmission(LocalDate dateEmission) { this.dateEmission = dateEmission; }
+    public Integer getCommandeId() {
+        return commandeId;
+    }
 
-    public Integer getId() { return id; }
-    public void setId(Integer id) { this.id = id; }
+    public void setCommandeId(Integer commandeId) {
+        this.commandeId = commandeId;
+    }
 
-    public BigDecimal getMontantPaye() { return montantPaye; }
-    public void setMontantPaye(BigDecimal montantPaye) { this.montantPaye = montantPaye; }
+    public Integer getClientId() {
+        return clientId;
+    }
 
-    public String getNotes() { return notes; }
-    public void setNotes(String notes) { this.notes = notes; }
+    public void setClientId(Integer clientId) {
+        this.clientId = clientId;
+    }
 
-    public String getNumero() { return numero; }
-    public void setNumero(String numero) { this.numero = numero; }
+    public LocalDate getDateEmission() {
+        return dateEmission;
+    }
 
-    public String getStatut() { return statut; }
-    public void setStatut(String statut) { this.statut = statut; }
+    public void setDateEmission(LocalDate dateEmission) {
+        this.dateEmission = dateEmission;
+    }
 
-    public BigDecimal getTotalHt() { return totalHt; }
-    public void setTotalHt(BigDecimal totalHt) { this.totalHt = totalHt; }
+    public LocalDate getDateEcheance() {
+        return dateEcheance;
+    }
 
-    public BigDecimal getTotalTtc() { return totalTtc; }
-    public void setTotalTtc(BigDecimal totalTtc) { this.totalTtc = totalTtc; }
+    public void setDateEcheance(LocalDate dateEcheance) {
+        this.dateEcheance = dateEcheance;
+    }
 
-    public BigDecimal getTotalTva() { return totalTva; }
-    public void setTotalTva(BigDecimal totalTva) { this.totalTva = totalTva; }
+    public String getStatut() {
+        return statut;
+    }
 
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public void setStatut(String statut) {
+        this.statut = statut;
+    }
+
+    public BigDecimal getMontantHt() {
+        return montantHt;
+    }
+
+    public void setMontantHt(BigDecimal montantHt) {
+        this.montantHt = montantHt;
+    }
+
+    public BigDecimal getMontantTva() {
+        return montantTva;
+    }
+
+    public void setMontantTva(BigDecimal montantTva) {
+        this.montantTva = montantTva;
+    }
+
+    public BigDecimal getMontantTtc() {
+        return montantTtc;
+    }
+
+    public void setMontantTtc(BigDecimal montantTtc) {
+        this.montantTtc = montantTtc;
+    }
+
+    public BigDecimal getMontantPaye() {
+        return montantPaye;
+    }
+
+    public void setMontantPaye(BigDecimal montantPaye) {
+        this.montantPaye = montantPaye;
+    }
+
+    public List<FactureLigne> getLignes() {
+        return lignes;
+    }
+
+    public void setLignes(List<FactureLigne> lignes) {
+        this.lignes = lignes;
+    }
+
+    // Champ calculé exposé dans le JSON (non persisté)
+    public BigDecimal getResteAPayer() {
+        BigDecimal ttc = montantTtc != null ? montantTtc : BigDecimal.ZERO;
+        BigDecimal paye = montantPaye != null ? montantPaye : BigDecimal.ZERO;
+        return ttc.subtract(paye);
+    }
 }

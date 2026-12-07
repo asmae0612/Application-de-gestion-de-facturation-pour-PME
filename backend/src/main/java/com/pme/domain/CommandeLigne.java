@@ -33,7 +33,7 @@ public class CommandeLigne {
     @Column(name = "total_ht")
     private BigDecimal totalHt = BigDecimal.ZERO;
     @Column(name = "etat")
-    private String etat = "EN_ATTENTE";
+    private String etat;
 
     public CommandeLigne() {}
 
@@ -48,9 +48,9 @@ public class CommandeLigne {
     public String getDesignation() { return designation; }
     public void setDesignation(String designation) { this.designation = designation; }
     public Integer getQuantiteCommandee() { return quantiteCommandee; }
-    public void setQuantiteCommandee(Integer q) { this.quantiteCommandee = q; }
+    public void setQuantiteCommandee(Integer quantiteCommandee) { this.quantiteCommandee = quantiteCommandee; }
     public Integer getQuantiteLivree() { return quantiteLivree; }
-    public void setQuantiteLivree(Integer q) { this.quantiteLivree = q; }
+    public void setQuantiteLivree(Integer quantiteLivree) { this.quantiteLivree = quantiteLivree; }
     public BigDecimal getPrixUnitaire() { return prixUnitaire; }
     public void setPrixUnitaire(BigDecimal prixUnitaire) { this.prixUnitaire = prixUnitaire; }
     public BigDecimal getRemise() { return remise; }
