@@ -14,6 +14,7 @@ import com.pme.controller.DevisController;
 import com.pme.controller.DevisEnvoiController;
 import com.pme.controller.FactureController;
 import com.pme.controller.FactureLigneController;
+import com.pme.controller.LitigeController;
 import com.pme.controller.LivraisonController;
 import com.pme.controller.ProduitController;
 import com.pme.controller.StockController;
@@ -27,6 +28,9 @@ import com.pme.repository.DevisRepository;
 import com.pme.repository.EmailClientRepository;
 import com.pme.repository.FactureLigneRepository;
 import com.pme.repository.FactureRepository;
+import com.pme.repository.LitigeHistoriqueRepository;
+import com.pme.repository.LitigePieceRepository;
+import com.pme.repository.LitigeRepository;
 import com.pme.repository.MouvementStockRepository;
 import com.pme.repository.ProduitRepository;
 import com.pme.repository.UtilisateurRepository;
@@ -42,6 +46,7 @@ import com.pme.service.DevisPdfService;
 import com.pme.service.DevisService;
 import com.pme.service.FactureLigneService;
 import com.pme.service.FactureService;
+import com.pme.service.LitigeService;
 import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
 import com.pme.service.ProduitService;
@@ -101,6 +106,9 @@ public class Main {
         FactureRepository factureRepository = new FactureRepository(ds);
         FactureLigneRepository factureLigneRepository = new FactureLigneRepository(ds);
         EmailClientRepository emailClientRepository = new EmailClientRepository(ds);
+        LitigeRepository litigeRepository = new LitigeRepository(ds);
+        LitigePieceRepository litigePieceRepository = new LitigePieceRepository(ds);
+        LitigeHistoriqueRepository litigeHistoriqueRepository = new LitigeHistoriqueRepository(ds);
 
         // Services
         AuthService authService = new AuthService(utilisateurRepository, jwt);
@@ -124,6 +132,8 @@ public class Main {
                 factureRepository, factureLigneRepository, ds, auditService);
         LivraisonService livraisonService = new LivraisonService(
                 ds, commandeRepository, clientRepository, stockService, auditService);
+        LitigeService litigeService = new LitigeService(
+                litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
 
         // Contrôleurs
         new AuthController(authService).register(app);
@@ -138,6 +148,7 @@ public class Main {
         new FactureController(factureService).register(app);
         new FactureLigneController(factureLigneService).register(app);
         new LivraisonController(livraisonService).register(app);
+        new LitigeController(litigeService).register(app);
 
         app.start(7070);
     }

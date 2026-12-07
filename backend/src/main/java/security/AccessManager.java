@@ -56,22 +56,19 @@ public class AccessManager {
                 && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
             throw new AppException(403, "Acces refuse");
         }
-        if (path.startsWith("/api/services") && ecriture
-                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
-            throw new AppException(403, "Acces refuse");
-        }
-        if (path.startsWith("/api/categories") && ecriture
-                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
-            throw new AppException(403, "Acces refuse");
-        }
         if (path.startsWith("/api/commandes") && ecriture
-                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
+                && !role.equals("ADMIN") && !role.equals("RESPONSABLE_COMMERCIAL")) {
             throw new AppException(403, "Acces refuse");
         }
         // Factures et lignes de facture : création, validation, modification
         if (path.startsWith("/api/factures") && ecriture
                 && !"ADMIN".equals(role) && !"AGENT_FACTURATION".equals(role)
                 && !"GESTIONNAIRE_FINANCIER".equals(role)) {
+            throw new AppException(403, "Acces refuse");
+        }
+        // Litiges : ouverture, changement d'état, pièces
+        if (path.startsWith("/api/litiges") && ecriture
+                && !"ADMIN".equals(role) && !"GESTIONNAIRE_FINANCIER".equals(role)) {
             throw new AppException(403, "Acces refuse");
         }
     }

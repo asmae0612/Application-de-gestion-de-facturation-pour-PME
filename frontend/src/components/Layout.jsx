@@ -8,6 +8,7 @@ const menu = [
   { to: "/commandes", label: "Commandes" },
   { to: "/factures", label: "Factures" },
   { to: "/paiements", label: "Paiements" },
+  { to: "/litiges", label: "Litiges" },
 ];
 
 export default function Layout() {
