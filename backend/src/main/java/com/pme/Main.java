@@ -14,6 +14,7 @@ import com.pme.controller.DevisController;
 import com.pme.controller.DevisEnvoiController;
 import com.pme.controller.FactureController;
 import com.pme.controller.FactureLigneController;
+import com.pme.controller.LivraisonController;
 import com.pme.controller.ProduitController;
 import com.pme.controller.StockController;
 import com.pme.exception.AppException;
@@ -41,6 +42,7 @@ import com.pme.service.DevisPdfService;
 import com.pme.service.DevisService;
 import com.pme.service.FactureLigneService;
 import com.pme.service.FactureService;
+import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
 import com.pme.service.ProduitService;
 import com.pme.service.StockService;
@@ -120,6 +122,8 @@ public class Main {
                 factureRepository, factureLigneRepository, commandeRepository, commandeLigneRepository, ds, auditService);
         FactureLigneService factureLigneService = new FactureLigneService(
                 factureRepository, factureLigneRepository, ds, auditService);
+        LivraisonService livraisonService = new LivraisonService(
+                ds, commandeRepository, clientRepository, stockService, auditService);
 
         // Contrôleurs
         new AuthController(authService).register(app);
@@ -133,6 +137,7 @@ public class Main {
         new CommandeLigneController(commandeLigneService).register(app);
         new FactureController(factureService).register(app);
         new FactureLigneController(factureLigneService).register(app);
+        new LivraisonController(livraisonService).register(app);
 
         app.start(7070);
     }
