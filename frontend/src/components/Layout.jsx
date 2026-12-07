@@ -9,6 +9,7 @@ const MENU = [
   { to: "/commandes", titre: "Commandes", module: "commandes" },
   { to: "/factures", titre: "Factures", module: "factures" },
   { to: "/paiements", titre: "Paiements", module: "paiements" },
+  { to: "/litiges", titre: "Litiges", module: "litiges" },
   { to: "/utilisateurs", titre: "Utilisateurs", module: "utilisateurs" },
 ];
 
