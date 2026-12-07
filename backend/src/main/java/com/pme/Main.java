@@ -7,6 +7,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.pme.config.Database;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
+import com.pme.controller.CategorieController;
 import com.pme.controller.ClientController;
 import com.pme.controller.CommandeController;
 import com.pme.controller.CommandeLigneController;
@@ -18,6 +19,7 @@ import com.pme.controller.StockController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
 import com.pme.repository.AuditLogRepository;
+import com.pme.repository.CategorieRepository;
 import com.pme.repository.ClientRepository;
 import com.pme.repository.CommandeLigneRepository;
 import com.pme.repository.CommandeRepository;
@@ -31,6 +33,7 @@ import com.pme.security.AccessManager;
 import com.pme.security.JwtUtil;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
+import com.pme.service.CategorieService;
 import com.pme.service.ClientService;
 import com.pme.service.CommandeLigneService;
 import com.pme.service.CommandeService;
@@ -81,6 +84,7 @@ public class Main {
         // Repositories
         UtilisateurRepository utilisateurRepository = new UtilisateurRepository(ds);
         AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
+        CategorieRepository categorieRepository = new CategorieRepository(ds);
         ClientRepository clientRepository = new ClientRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
         DevisRepository devisRepository = new DevisRepository(ds);
@@ -94,6 +98,7 @@ public class Main {
         authService.creerAdminSiVide();
 
         AuditService auditService = new AuditService(auditLogRepository);
+        CategorieService categorieService = new CategorieService(categorieRepository, auditService);
         ClientService clientService = new ClientService(clientRepository, ds);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
@@ -109,6 +114,7 @@ public class Main {
         // Contrôleurs
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
+        new CategorieController(categorieService).register(app);
         new ClientController(clientService, auditService).register(app);
         new ProduitController(produitService).register(app);
         new StockController(stockService).register(app);
@@ -120,4 +126,5 @@ public class Main {
 
         app.start(7070);
     }
+
 }
