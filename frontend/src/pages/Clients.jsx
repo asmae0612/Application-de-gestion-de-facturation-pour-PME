@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
 import { api } from "../api/client";
+import { peutEcrire } from "../roles";
 
 const VIDE = {
   type: "PARTICULIER", nom: "", email: "", telephone: "",
@@ -10,6 +11,7 @@ const VIDE = {
 
 export default function Clients() {
   const queryClient = useQueryClient();
+  const ecriture = peutEcrire("clients");
   const [form, setForm] = useState(VIDE);
   const [editId, setEditId] = useState(null);
   const [ouvert, setOuvert] = useState(false);
@@ -85,14 +87,14 @@ export default function Clients() {
   const lignes = data.map((c) => ({
     ...c,
     etat: c.actif ? "Actif" : "Désactivé",
-    actions: (
+    actions: ecriture ? (
       <>
         <button onClick={() => modifier(c)}>Modifier</button>{" "}
         {c.actif && (
           <button onClick={() => desactiver.mutate(c.id)}>Désactiver</button>
         )}
       </>
-    ),
+    ) : null,
   }));
 
   return (
@@ -101,13 +103,13 @@ export default function Clients() {
       {erreur && <p style={{ color: "red" }}>{erreur}</p>}
       {message && <p style={{ color: "green" }}>{message}</p>}
 
-      {!ouvert && (
+      {ecriture && !ouvert && (
         <button onClick={() => setOuvert(true)} style={{ marginBottom: 20 }}>
           + Nouveau client
         </button>
       )}
 
-      {ouvert && (
+      {ecriture && ouvert && (
         <div style={{ marginBottom: 25, padding: 15, border: "1px solid #ccc", maxWidth: 520 }}>
           <h3>{editId ? "Modifier le client" : "Nouveau client"}</h3>
 
@@ -153,7 +155,7 @@ export default function Clients() {
           { cle: "telephone", titre: "Téléphone" },
           { cle: "delaiPaiement", titre: "Délai (j)" },
           { cle: "etat", titre: "État" },
-          { cle: "actions", titre: "Actions" },
+          ...(ecriture ? [{ cle: "actions", titre: "Actions" }] : []),
         ]}
         lignes={lignes}
       />
