@@ -9,6 +9,7 @@ import Devis from "./pages/Devis";
 import Commandes from "./pages/Commandes";
 import Factures from "./pages/Factures";
 import Paiements from "./pages/Paiements";
+import Litiges from "./pages/Litiges";
 
 const queryClient = new QueryClient();
 
@@ -38,6 +39,7 @@ export default function App() {
             <Route path="/commandes" element={<Commandes />} />
             <Route path="/factures" element={<Factures />} />
             <Route path="/paiements" element={<Paiements />} />
+            <Route path="/litiges" element={<Litiges />} />
           </Route>
 
           {/* Toute autre adresse renvoie à l'accueil */}
