@@ -8,14 +8,24 @@ import com.pme.config.Database;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
 import com.pme.controller.ClientController;
+import com.pme.controller.CommandeController;
+import com.pme.controller.CommandeLigneController;
 import com.pme.controller.DevisController;
+import com.pme.controller.DevisEnvoiController;
+import com.pme.controller.FactureController;
+import com.pme.controller.FactureLigneController;
 import com.pme.controller.ProduitController;
 import com.pme.controller.StockController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
 import com.pme.repository.AuditLogRepository;
 import com.pme.repository.ClientRepository;
+import com.pme.repository.CommandeLigneRepository;
+import com.pme.repository.CommandeRepository;
 import com.pme.repository.DevisRepository;
+import com.pme.repository.EmailClientRepository;
+import com.pme.repository.FactureLigneRepository;
+import com.pme.repository.FactureRepository;
 import com.pme.repository.MouvementStockRepository;
 import com.pme.repository.ProduitRepository;
 import com.pme.repository.UtilisateurRepository;
@@ -24,7 +34,14 @@ import com.pme.security.JwtUtil;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
 import com.pme.service.ClientService;
+import com.pme.service.CommandeLigneService;
+import com.pme.service.CommandeService;
+import com.pme.service.DevisEnvoiService;
+import com.pme.service.DevisPdfService;
 import com.pme.service.DevisService;
+import com.pme.service.FactureLigneService;
+import com.pme.service.FactureService;
+import com.pme.service.MailService;
 import com.pme.service.ProduitService;
 import com.pme.service.StockService;
 import io.javalin.Javalin;
@@ -47,16 +64,21 @@ public class Main {
         Javalin app = Javalin.create(config -> {
             config.jsonMapper(new JavalinJackson(mapper, false));
             config.bundledPlugins.enableCors(cors ->
-                    cors.addRule(rule -> rule.allowHost("localhost:5173", "127.0.0.1:5173")));
+                    cors.addRule(rule -> rule.anyHost()));
         });
 
-        // Erreurs métier (AppException) et erreurs base de données (RepositoryException)
+        // Erreurs métier (AppException), base de données (RepositoryException) et erreurs inattendues
         app.exception(AppException.class, (e, ctx) ->
                 ctx.status(e.status).json(Map.of("error", e.getMessage() != null ? e.getMessage() : "Erreur")));
 
         app.exception(RepositoryException.class, (e, ctx) -> {
             e.printStackTrace();
             ctx.status(500).json(Map.of("error", "Erreur interne base de donnees"));
+        });
+
+        app.exception(Exception.class, (e, ctx) -> {
+            e.printStackTrace();
+            ctx.status(500).json(Map.of("error", e.getMessage() != null ? e.getMessage() : "Erreur serveur"));
         });
 
         // Sécurité : toutes les routes /api/* passent par AccessManager
@@ -66,13 +88,19 @@ public class Main {
         // Route de santé
         app.get("/api/health", ctx -> ctx.json(Map.of("status", "ok")));
 
-        // Repositories & Services
+        // Repositories
         UtilisateurRepository utilisateurRepository = new UtilisateurRepository(ds);
         AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
         ClientRepository clientRepository = new ClientRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
         DevisRepository devisRepository = new DevisRepository(ds);
+        CommandeRepository commandeRepository = new CommandeRepository(ds);
+        CommandeLigneRepository commandeLigneRepository = new CommandeLigneRepository(ds);
+        FactureRepository factureRepository = new FactureRepository(ds);
+        FactureLigneRepository factureLigneRepository = new FactureLigneRepository(ds);
+        EmailClientRepository emailClientRepository = new EmailClientRepository(ds);
 
+        // Services
         AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
 
@@ -81,6 +109,17 @@ public class Main {
         ProduitService produitService = new ProduitService(produitRepository, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
+        MailService mailService = new MailService();
+        DevisPdfService devisPdfService = new DevisPdfService();
+        DevisEnvoiService devisEnvoiService = new DevisEnvoiService(
+                devisService, devisPdfService, mailService, emailClientRepository, auditService);
+        CommandeService commandeService = new CommandeService(commandeRepository, clientRepository, devisService, ds, auditService);
+        CommandeLigneService commandeLigneService = new CommandeLigneService(
+                commandeRepository, commandeLigneRepository, produitRepository, ds, auditService);
+        FactureService factureService = new FactureService(
+                factureRepository, factureLigneRepository, commandeRepository, commandeLigneRepository, ds, auditService);
+        FactureLigneService factureLigneService = new FactureLigneService(
+                factureRepository, factureLigneRepository, ds, auditService);
 
         // Contrôleurs
         new AuthController(authService).register(app);
@@ -89,6 +128,11 @@ public class Main {
         new ProduitController(produitService).register(app);
         new StockController(stockService).register(app);
         new DevisController(devisService).register(app);
+        new DevisEnvoiController(devisEnvoiService).register(app);
+        new CommandeController(commandeService).register(app);
+        new CommandeLigneController(commandeLigneService).register(app);
+        new FactureController(factureService).register(app);
+        new FactureLigneController(factureLigneService).register(app);
 
         app.start(7070);
     }

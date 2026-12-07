@@ -10,9 +10,14 @@ export async function api(path, options = {}) {
     ...options,
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
+
+  if (res.status === 401 && path !== "/api/auth/login") {
+    localStorage.removeItem("token");
+    window.location.href = "/login";
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.erreur || `Erreur ${res.status}`);
+    throw new Error(err.error || `Erreur ${res.status}`);
   }
   return res.status === 204 ? null : res.json();
 }

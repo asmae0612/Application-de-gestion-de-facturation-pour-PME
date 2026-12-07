@@ -7,6 +7,8 @@ import com.pme.orm.Table;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.ArrayList;
 
 @Table(name = "devis")
 public class Devis {
@@ -50,6 +52,8 @@ public class Devis {
 
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    private List<DevisLigne> lignes = new ArrayList<>();
 
     public Devis() {
     }
@@ -157,4 +161,8 @@ public class Devis {
     public void setVersionCourante(Integer versionCourante) {
         this.versionCourante = versionCourante;
     }
-}
+
+    public List<DevisLigne> getLignes() { return lignes; }
+
+    public void setLignes(List<DevisLigne> lignes) { this.lignes = lignes;}
+    }
