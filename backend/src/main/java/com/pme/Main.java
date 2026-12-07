@@ -64,16 +64,21 @@ public class Main {
         Javalin app = Javalin.create(config -> {
             config.jsonMapper(new JavalinJackson(mapper, false));
             config.bundledPlugins.enableCors(cors ->
-                    cors.addRule(rule -> rule.allowHost("localhost:5173", "127.0.0.1:5173")));
+                    cors.addRule(rule -> rule.anyHost()));
         });
 
-        // Erreurs métier (AppException) et erreurs base de données (RepositoryException)
+        // Erreurs métier (AppException), base de données (RepositoryException) et erreurs inattendues
         app.exception(AppException.class, (e, ctx) ->
                 ctx.status(e.status).json(Map.of("error", e.getMessage() != null ? e.getMessage() : "Erreur")));
 
         app.exception(RepositoryException.class, (e, ctx) -> {
             e.printStackTrace();
             ctx.status(500).json(Map.of("error", "Erreur interne base de donnees"));
+        });
+
+        app.exception(Exception.class, (e, ctx) -> {
+            e.printStackTrace();
+            ctx.status(500).json(Map.of("error", e.getMessage() != null ? e.getMessage() : "Erreur serveur"));
         });
 
         // Sécurité : toutes les routes /api/* passent par AccessManager
