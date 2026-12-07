@@ -31,20 +31,44 @@ export default function Devis() {
       setLignes([]);
       setClientId("");
       setErreur("");
+      setMessage("Devis créé");
       rafraichir();
     },
     onError: (e) => setErreur(e.message),
   });
 
-  const accepter = useMutation({
-    mutationFn: (id) => api(`/api/devis/${id}/etat`, { method: "PATCH", body: { etat: "ACCEPTE" } }),
-    onSuccess: () => { setErreur(""); rafraichir(); },
+  const envoyer = useMutation({
+    mutationFn: (id) => api(`/api/devis/${id}/envoyer`, { method: "POST" }),
+    onSuccess: (res) => {
+      setErreur("");
+      setMessage(
+        res?.destinataire
+          ? `Devis envoyé à ${res.destinataire} (état : ${res.etat ?? "ENVOYE"})`
+          : "Devis envoyé par e-mail (état : ENVOYE)"
+      );
+      rafraichir();
+    },
+    onError: (e) => setErreur(e.message),
+  });
+
+  const changerEtat = useMutation({
+    mutationFn: ({ id, etat }) =>
+      api(`/api/devis/${id}/etat`, { method: "PATCH", body: { etat } }),
+    onSuccess: (_, { etat }) => {
+      setErreur("");
+      setMessage(`Devis mis à jour : ${etat}`);
+      rafraichir();
+    },
     onError: (e) => setErreur(e.message),
   });
 
   const transformer = useMutation({
     mutationFn: (id) => api(`/api/commandes/depuis-devis/${id}`, { method: "POST" }),
-    onSuccess: (c) => { setErreur(""); setMessage(`Commande ${c.numero} créée`); rafraichir(); },
+    onSuccess: (c) => {
+      setErreur("");
+      setMessage(`Commande ${c.numero} créée`);
+      rafraichir();
+    },
     onError: (e) => setErreur(e.message),
   });
 
@@ -65,14 +89,43 @@ export default function Devis() {
     ...d,
     client: nomClient(d.clientId),
     actions: (
-      <>
-        {d.etat !== "ACCEPTE" && (
-          <button onClick={() => accepter.mutate(d.id)}>Accepter</button>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {d.etat !== "ACCEPTE" && d.etat !== "REFUSE" && (
+          <button
+            onClick={() => envoyer.mutate(d.id)}
+            disabled={envoyer.isPending}
+          >
+            {d.etat === "ENVOYE" ? "Renvoyer e-mail" : "Envoyer e-mail"}
+          </button>
         )}
+
+        {d.etat !== "ACCEPTE" && d.etat !== "REFUSE" && (
+          <button
+            onClick={() => changerEtat.mutate({ id: d.id, etat: "ACCEPTE" })}
+            disabled={changerEtat.isPending}
+          >
+            Accepter
+          </button>
+        )}
+
+        {d.etat === "ENVOYE" && (
+          <button
+            onClick={() => changerEtat.mutate({ id: d.id, etat: "REFUSE" })}
+            disabled={changerEtat.isPending}
+          >
+            Refuser
+          </button>
+        )}
+
         {d.etat === "ACCEPTE" && (
-          <button onClick={() => transformer.mutate(d.id)}>Transformer en commande</button>
+          <button
+            onClick={() => transformer.mutate(d.id)}
+            disabled={transformer.isPending}
+          >
+            Transformer en commande
+          </button>
         )}
-      </>
+      </div>
     ),
   }));
 
@@ -94,8 +147,13 @@ export default function Devis() {
             <option key={p.id} value={p.id}>{p.code} - {p.nom}</option>
           ))}
         </select>{" "}
-        <input type="number" min="1" value={quantite}
-               onChange={(e) => setQuantite(e.target.value)} style={{ width: 70 }} />{" "}
+        <input
+          type="number"
+          min="1"
+          value={quantite}
+          onChange={(e) => setQuantite(e.target.value)}
+          style={{ width: 70 }}
+        />{" "}
         <button onClick={ajouterLigne}>Ajouter la ligne</button>
 
         <ul>
