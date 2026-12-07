@@ -7,6 +7,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.pme.config.Database;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
+import com.pme.controller.CategorieController;
 import com.pme.controller.ClientController;
 import com.pme.controller.CommandeController;
 import com.pme.controller.DevisController;
@@ -33,6 +34,7 @@ import com.pme.security.AccessManager;
 import com.pme.security.JwtUtil;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
+import com.pme.service.CategorieService;
 import com.pme.service.ClientService;
 import com.pme.service.CommandeService;
 import com.pme.service.DevisService;
@@ -99,6 +101,7 @@ public class Main {
         authService.creerAdminSiVide();
 
         AuditService auditService = new AuditService(auditLogRepository);
+        CategorieService categorieService = new CategorieService(categorieRepository, auditService);
         ClientService clientService = new ClientService(clientRepository, ds);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
         ServiceService serviceService = new ServiceService(serviceRepository, categorieRepository, auditService);
@@ -120,6 +123,7 @@ public class Main {
         // ---------- Contrôleurs ----------
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
+        new CategorieController(categorieService).register(app);
         new ClientController(clientService, auditService).register(app);
         new ProduitController(produitService).register(app);
         new ServiceController(serviceService).register(app);
@@ -131,4 +135,5 @@ public class Main {
 
         app.start(7070);
     }
+
 }

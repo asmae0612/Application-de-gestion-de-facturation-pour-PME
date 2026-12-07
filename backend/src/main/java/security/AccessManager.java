@@ -57,11 +57,12 @@ public class AccessManager {
             throw new AppException(403, "Acces refuse");
         }
         if (path.startsWith("/api/services") && ecriture
+        if (path.startsWith("/api/categories") && ecriture
                 && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
             throw new AppException(403, "Acces refuse");
         }
         if (path.startsWith("/api/commandes") && ecriture
-                && !role.equals("ADMIN") && !role.equals("RESPONSABLE_COMMERCIAL")) {
+                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
             throw new AppException(403, "Acces refuse");
         }
         // Factures et lignes de facture : création, validation, modification
