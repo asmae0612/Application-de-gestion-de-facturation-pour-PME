@@ -9,12 +9,19 @@ import Devis from "./pages/Devis";
 import Commandes from "./pages/Commandes";
 import Factures from "./pages/Factures";
 import Paiements from "./pages/Paiements";
+import Utilisateurs from "./pages/Utilisateurs";
+import { acces } from "./roles";
 
 const queryClient = new QueryClient();
 
 // Redirige vers /login si aucun token n'est stocké
 function Protege({ children }) {
   return localStorage.getItem("token") ? children : <Navigate to="/login" replace />;
+}
+
+// Redirige vers l'accueil si le rôle n'a pas accès au module
+function AvecRole({ module, children }) {
+  return acces(module) ? children : <Navigate to="/" replace />;
 }
 
 export default function App() {
@@ -32,15 +39,15 @@ export default function App() {
             }
           >
             <Route path="/" element={<Dashboard />} />
-            <Route path="/clients" element={<Clients />} />
-            <Route path="/produits" element={<Produits />} />
-            <Route path="/devis" element={<Devis />} />
-            <Route path="/commandes" element={<Commandes />} />
-            <Route path="/factures" element={<Factures />} />
-            <Route path="/paiements" element={<Paiements />} />
+            <Route path="/clients" element={<AvecRole module="clients"><Clients /></AvecRole>} />
+            <Route path="/produits" element={<AvecRole module="produits"><Produits /></AvecRole>} />
+            <Route path="/devis" element={<AvecRole module="devis"><Devis /></AvecRole>} />
+            <Route path="/commandes" element={<AvecRole module="commandes"><Commandes /></AvecRole>} />
+            <Route path="/factures" element={<AvecRole module="factures"><Factures /></AvecRole>} />
+            <Route path="/paiements" element={<AvecRole module="paiements"><Paiements /></AvecRole>} />
+            <Route path="/utilisateurs" element={<AvecRole module="utilisateurs"><Utilisateurs /></AvecRole>} />
           </Route>
 
-          {/* Toute autre adresse renvoie à l'accueil */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

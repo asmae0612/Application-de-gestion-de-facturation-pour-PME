@@ -15,6 +15,9 @@ export default function Login() {
         body: { username, password },
       });
       localStorage.setItem("token", data.token);
+      const moi = await api("/api/auth/me");
+      localStorage.setItem("role", moi.role);
+      localStorage.setItem("nom", moi.nom || moi.username);
       navigate("/");
     } catch (e) {
       setErreur(e.message);

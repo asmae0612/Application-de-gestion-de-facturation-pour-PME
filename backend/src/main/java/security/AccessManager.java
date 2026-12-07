@@ -74,5 +74,8 @@ public class AccessManager {
                 && !"GESTIONNAIRE_FINANCIER".equals(role)) {
             throw new AppException(403, "Acces refuse");
         }
+        if (path.startsWith("/api/utilisateurs") && !"ADMIN".equals(role)) {
+            throw new AppException(403, "Acces refuse");
+        }
     }
 }
