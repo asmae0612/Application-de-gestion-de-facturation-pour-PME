@@ -24,9 +24,10 @@ public class Database {
     }
 
     public static void migrate() {
-        Flyway.configure()
+        Flyway flyway = Flyway.configure()
                 .dataSource(getDataSource())
-                .load()
-                .migrate();
+                .load();
+        flyway.repair();
+        flyway.migrate();
     }
 }
