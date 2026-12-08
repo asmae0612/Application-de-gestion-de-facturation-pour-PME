@@ -18,9 +18,9 @@ public class LitigeHistorique {
     private LocalDateTime dateAction;
     @Column(name = "auteur_id")
     private Integer auteurId;
-    @Column(name = "ancien_etat")
+    @Column(name = "ancien_statut")
     private String ancienStatut;
-    @Column(name = "nouvel_etat")
+    @Column(name = "nouveau_statut")
     private String nouveauStatut;
     @Column(name = "decision")
     private String decision;
