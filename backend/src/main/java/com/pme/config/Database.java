@@ -27,7 +27,7 @@ public class Database {
         Flyway flyway = Flyway.configure()
                 .dataSource(getDataSource())
                 .load();
-
+        flyway.repair();
         flyway.migrate();
     }
 }
