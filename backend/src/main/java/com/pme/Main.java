@@ -53,6 +53,10 @@ import com.pme.service.ProduitService;
 import com.pme.service.StockService;
 import com.pme.controller.UtilisateurController;
 import com.pme.service.UtilisateurService;
+import com.pme.controller.PaiementController;
+import com.pme.repository.PaiementFactureRepository;
+import com.pme.repository.PaiementRepository;
+import com.pme.service.PaiementService;
 
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
@@ -133,10 +137,9 @@ public class Main {
                 factureRepository, factureLigneRepository, commandeRepository, commandeLigneRepository, ds, auditService);
         FactureLigneService factureLigneService = new FactureLigneService(
                 factureRepository, factureLigneRepository, ds, auditService);
-        LivraisonService livraisonService = new LivraisonService(
-                ds, commandeRepository, clientRepository, stockService, auditService);
-        LitigeService litigeService = new LitigeService(
-                litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
+        LivraisonService livraisonService = new LivraisonService(ds, commandeRepository, clientRepository, stockService, auditService);
+        LitigeService litigeService = new LitigeService(litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
+        PaiementService paiementService = new PaiementService(new PaiementRepository(ds), new PaiementFactureRepository(ds), factureRepository, ds, auditService);
 
         // Contrôleurs
         new AuthController(authService).register(app);
@@ -153,6 +156,7 @@ public class Main {
         new LivraisonController(livraisonService).register(app);
         new UtilisateurController(new UtilisateurService(utilisateurRepository, auditService)).register(app);
         new LitigeController(litigeService).register(app);
+        new PaiementController(paiementService).register(app);
 
         app.start(7070);
     }

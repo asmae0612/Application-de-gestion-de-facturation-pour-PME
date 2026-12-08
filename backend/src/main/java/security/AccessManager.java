@@ -71,5 +71,9 @@ public class AccessManager {
         if (ecriture && path.startsWith("/api/litiges") && !admin && !financier) {
             throw new AppException(403, "Acces refuse");
         }
+        // Paiements : écriture réservée au gestionnaire financier et à l'admin
+        if (ecriture && path.startsWith("/api/paiements") && !admin && !financier) {
+            throw new AppException(403, "Acces refuse");
+        }
     }
 }
