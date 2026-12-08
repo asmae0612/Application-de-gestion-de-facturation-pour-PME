@@ -37,38 +37,38 @@ public class AccessManager {
 
         // Règles par rôle
         boolean ecriture = ctx.method() != HandlerType.GET;
-        if (path.startsWith("/api/clients") && ecriture
-                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
+        boolean admin = "ADMIN".equals(role);
+        boolean commercial = "RESPONSABLE_COMMERCIAL".equals(role);
+        boolean agent = "AGENT_FACTURATION".equals(role);
+        boolean financier = "GESTIONNAIRE_FINANCIER".equals(role);
+
+        // Clients, stock, devis, produits, commandes (et livraisons) : écriture admin + commercial
+        if (ecriture && (path.startsWith("/api/clients")
+                || path.startsWith("/api/stock")
+                || path.startsWith("/api/devis")
+                || path.startsWith("/api/produits")
+                || path.startsWith("/api/commandes"))
+                && !admin && !commercial) {
             throw new AppException(403, "Acces refuse");
         }
-        if (path.startsWith("/api/audit") && !"ADMIN".equals(role)) {
+
+        // Audit : admin seulement (même en lecture)
+        if (path.startsWith("/api/audit") && !admin) {
             throw new AppException(403, "Acces refuse");
         }
-        if (path.startsWith("/api/stock") && ecriture
-                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
+
+        // Utilisateurs : admin seulement
+        if (path.startsWith("/api/utilisateurs") && !admin) {
             throw new AppException(403, "Acces refuse");
         }
-        if (path.startsWith("/api/devis") && ecriture
-                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
+
+        // Factures : création, validation, modification
+        if (ecriture && path.startsWith("/api/factures") && !admin && !agent && !financier) {
             throw new AppException(403, "Acces refuse");
         }
-        if (path.startsWith("/api/produits") && ecriture
-                && !"ADMIN".equals(role) && !"RESPONSABLE_COMMERCIAL".equals(role)) {
-            throw new AppException(403, "Acces refuse");
-        }
-        if (path.startsWith("/api/commandes") && ecriture
-                && !role.equals("ADMIN") && !role.equals("RESPONSABLE_COMMERCIAL")) {
-            throw new AppException(403, "Acces refuse");
-        }
-        // Factures et lignes de facture : création, validation, modification
-        if (path.startsWith("/api/factures") && ecriture
-                && !"ADMIN".equals(role) && !"AGENT_FACTURATION".equals(role)
-                && !"GESTIONNAIRE_FINANCIER".equals(role)) {
-            throw new AppException(403, "Acces refuse");
-        }
+
         // Litiges : ouverture, changement d'état, pièces
-        if (path.startsWith("/api/litiges") && ecriture
-                && !"ADMIN".equals(role) && !"GESTIONNAIRE_FINANCIER".equals(role)) {
+        if (ecriture && path.startsWith("/api/litiges") && !admin && !financier) {
             throw new AppException(403, "Acces refuse");
         }
     }

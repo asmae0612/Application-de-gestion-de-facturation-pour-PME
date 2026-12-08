@@ -51,6 +51,9 @@ import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
 import com.pme.service.ProduitService;
 import com.pme.service.StockService;
+import com.pme.controller.UtilisateurController;
+import com.pme.service.UtilisateurService;
+
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -148,6 +151,7 @@ public class Main {
         new FactureController(factureService).register(app);
         new FactureLigneController(factureLigneService).register(app);
         new LivraisonController(livraisonService).register(app);
+        new UtilisateurController(new UtilisateurService(utilisateurRepository, auditService)).register(app);
         new LitigeController(litigeService).register(app);
 
         app.start(7070);
