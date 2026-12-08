@@ -39,7 +39,8 @@ export default function App() {
               </Protege>
             }
           >
-                        <Route path="/clients" element={<AvecRole module="clients"><Clients /></AvecRole>} />
+            <Route path="/clients" element={<AvecRole module="clients"><Clients /></AvecRole>} />
+            <Route path="/" element={<Dashboard />} />
             <Route path="/produits" element={<AvecRole module="produits"><Produits /></AvecRole>} />
             <Route path="/devis" element={<AvecRole module="devis"><Devis /></AvecRole>} />
             <Route path="/commandes" element={<AvecRole module="commandes"><Commandes /></AvecRole>} />

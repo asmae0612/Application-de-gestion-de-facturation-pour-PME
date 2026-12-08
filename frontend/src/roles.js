@@ -9,7 +9,7 @@ export const ROLES = {
       "Accès à tous les modules",
     ],
     acces: { clients: "ecriture", produits: "ecriture", devis: "ecriture", commandes: "ecriture",
-             factures: "ecriture", paiements: "ecriture", utilisateurs: "ecriture" },
+             factures: "ecriture", paiements: "ecriture", litiges: "ecriture", utilisateurs: "ecriture" },
   },
   RESPONSABLE_COMMERCIAL: {
     libelle: "Responsable commercial",
@@ -37,11 +37,12 @@ export const ROLES = {
       "Surveiller les retards, relances et litiges",
       "Suivre les créances et la situation financière",
     ],
-    acces: { clients: "lecture", commandes: "lecture", factures: "ecriture", paiements: "ecriture" },
+    acces: { clients: "lecture", commandes: "lecture", factures: "ecriture",
+             paiements: "ecriture", litiges: "ecriture" },
   },
 };
 
 export const getRole = () => localStorage.getItem("role");
 export const infoRole = () => ROLES[getRole()];
-export const acces = (module) => infoRole()?.acces?.[module];          // "ecriture" | "lecture" | undefined
+export const acces = (module) => infoRole()?.acces?.[module];
 export const peutEcrire = (module) => acces(module) === "ecriture";
