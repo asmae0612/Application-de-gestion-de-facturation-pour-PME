@@ -21,3 +21,21 @@ export async function api(path, options = {}) {
   }
   return res.status === 204 ? null : res.json();
 }
+
+// Télécharge un fichier (PDF, pièce justificative...) avec le token
+export async function apiFichier(path) {
+  const token = localStorage.getItem("token");
+  const res = await fetch(BASE + path, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+
+  if (res.status === 401) {
+    localStorage.removeItem("token");
+    window.location.href = "/login";
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Erreur ${res.status}`);
+  }
+  return res.blob();
+}

@@ -10,12 +10,15 @@ import com.pme.controller.AuthController;
 import com.pme.controller.ClientController;
 import com.pme.controller.CommandeController;
 import com.pme.controller.CommandeLigneController;
+import com.pme.controller.ContactClientController;
 import com.pme.controller.DevisController;
 import com.pme.controller.DevisEnvoiController;
 import com.pme.controller.FactureController;
+import com.pme.controller.FactureEnvoiController;
 import com.pme.controller.FactureLigneController;
 import com.pme.controller.LitigeController;
 import com.pme.controller.LivraisonController;
+import com.pme.controller.PaiementController;
 import com.pme.controller.ProduitController;
 import com.pme.controller.StockController;
 import com.pme.exception.AppException;
@@ -24,6 +27,7 @@ import com.pme.repository.AuditLogRepository;
 import com.pme.repository.ClientRepository;
 import com.pme.repository.CommandeLigneRepository;
 import com.pme.repository.CommandeRepository;
+import com.pme.repository.ContactClientRepository;
 import com.pme.repository.DevisRepository;
 import com.pme.repository.EmailClientRepository;
 import com.pme.repository.FactureLigneRepository;
@@ -32,6 +36,8 @@ import com.pme.repository.LitigeHistoriqueRepository;
 import com.pme.repository.LitigePieceRepository;
 import com.pme.repository.LitigeRepository;
 import com.pme.repository.MouvementStockRepository;
+import com.pme.repository.PaiementFactureRepository;
+import com.pme.repository.PaiementRepository;
 import com.pme.repository.ProduitRepository;
 import com.pme.repository.UtilisateurRepository;
 import com.pme.security.AccessManager;
@@ -41,23 +47,20 @@ import com.pme.service.AuthService;
 import com.pme.service.ClientService;
 import com.pme.service.CommandeLigneService;
 import com.pme.service.CommandeService;
+import com.pme.service.ContactClientService;
 import com.pme.service.DevisEnvoiService;
 import com.pme.service.DevisPdfService;
 import com.pme.service.DevisService;
+import com.pme.service.FactureEnvoiService;
 import com.pme.service.FactureLigneService;
+import com.pme.service.FacturePdfService;
 import com.pme.service.FactureService;
 import com.pme.service.LitigeService;
 import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
+import com.pme.service.PaiementService;
 import com.pme.service.ProduitService;
 import com.pme.service.StockService;
-import com.pme.controller.UtilisateurController;
-import com.pme.service.UtilisateurService;
-import com.pme.controller.PaiementController;
-import com.pme.repository.PaiementFactureRepository;
-import com.pme.repository.PaiementRepository;
-import com.pme.service.PaiementService;
-
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -106,6 +109,7 @@ public class Main {
         UtilisateurRepository utilisateurRepository = new UtilisateurRepository(ds);
         AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
         ClientRepository clientRepository = new ClientRepository(ds);
+        ContactClientRepository contactClientRepository = new ContactClientRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
         DevisRepository devisRepository = new DevisRepository(ds);
         CommandeRepository commandeRepository = new CommandeRepository(ds);
@@ -116,13 +120,20 @@ public class Main {
         LitigeRepository litigeRepository = new LitigeRepository(ds);
         LitigePieceRepository litigePieceRepository = new LitigePieceRepository(ds);
         LitigeHistoriqueRepository litigeHistoriqueRepository = new LitigeHistoriqueRepository(ds);
+        PaiementRepository paiementRepository = new PaiementRepository(ds);
+        PaiementFactureRepository paiementFactureRepository = new PaiementFactureRepository(ds);
 
         // Services
         AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
 
         AuditService auditService = new AuditService(auditLogRepository);
-        ClientService clientService = new ClientService(clientRepository, ds);
+        ClientService clientService = new ClientService(
+                clientRepository, contactClientRepository, commandeRepository,
+                factureRepository, paiementRepository, paiementFactureRepository,
+                litigeRepository, ds);
+        ContactClientService contactClientService = new ContactClientService(
+                contactClientRepository, clientRepository, ds, auditService);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
@@ -137,14 +148,21 @@ public class Main {
                 factureRepository, factureLigneRepository, commandeRepository, commandeLigneRepository, ds, auditService);
         FactureLigneService factureLigneService = new FactureLigneService(
                 factureRepository, factureLigneRepository, ds, auditService);
-        LivraisonService livraisonService = new LivraisonService(ds, commandeRepository, clientRepository, stockService, auditService);
-        LitigeService litigeService = new LitigeService(litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
-        PaiementService paiementService = new PaiementService(new PaiementRepository(ds), new PaiementFactureRepository(ds), factureRepository, ds, auditService);
+        FacturePdfService facturePdfService = new FacturePdfService();
+        FactureEnvoiService factureEnvoiService = new FactureEnvoiService(
+                factureService, facturePdfService, mailService, emailClientRepository, auditService);
+        LivraisonService livraisonService = new LivraisonService(
+                ds, commandeRepository, clientRepository, stockService, auditService);
+        LitigeService litigeService = new LitigeService(
+                litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
+        PaiementService paiementService = new PaiementService(
+                paiementRepository, paiementFactureRepository, factureRepository, ds, auditService);
 
         // Contrôleurs
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
         new ClientController(clientService, auditService).register(app);
+        new ContactClientController(contactClientService).register(app);
         new ProduitController(produitService).register(app);
         new StockController(stockService).register(app);
         new DevisController(devisService).register(app);
@@ -153,8 +171,8 @@ public class Main {
         new CommandeLigneController(commandeLigneService).register(app);
         new FactureController(factureService).register(app);
         new FactureLigneController(factureLigneService).register(app);
+        new FactureEnvoiController(factureEnvoiService).register(app);
         new LivraisonController(livraisonService).register(app);
-        new UtilisateurController(new UtilisateurService(utilisateurRepository, auditService)).register(app);
         new LitigeController(litigeService).register(app);
         new PaiementController(paiementService).register(app);
 

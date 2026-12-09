@@ -4,6 +4,7 @@ import com.pme.orm.Column;
 import com.pme.orm.Id;
 import com.pme.orm.Table;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Table(name = "client")
 public class Client {
@@ -21,6 +22,9 @@ public class Client {
     @Column(name = "nom")
     private String nom;
 
+    @Column(name = "prenom")
+    private String prenom;
+
     @Column(name = "email")
     private String email;
 
@@ -29,6 +33,13 @@ public class Client {
 
     @Column(name = "adresse")
     private String adresse;
+
+    @Column(name = "ville")
+    private String ville;
+
+    @Column(name = "pays")
+    private String pays = "Maroc";
+
     @Column(name = "ice")
     private String ice;
 
@@ -43,6 +54,9 @@ public class Client {
 
     @Column(name = "actif")
     private Boolean actif = true;
+
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
 
     public Client() {
     }
@@ -79,6 +93,14 @@ public class Client {
         this.nom = nom;
     }
 
+    public String getPrenom() {
+        return prenom;
+    }
+
+    public void setPrenom(String prenom) {
+        this.prenom = prenom;
+    }
+
     public String getEmail() {
         return email;
     }
@@ -103,6 +125,46 @@ public class Client {
         this.adresse = adresse;
     }
 
+    public String getVille() {
+        return ville;
+    }
+
+    public void setVille(String ville) {
+        this.ville = ville;
+    }
+
+    public String getPays() {
+        return pays;
+    }
+
+    public void setPays(String pays) {
+        this.pays = pays;
+    }
+
+    public String getIce() {
+        return ice;
+    }
+
+    public void setIce(String ice) {
+        this.ice = ice;
+    }
+
+    public Integer getDelaiPaiement() {
+        return delaiPaiement;
+    }
+
+    public void setDelaiPaiement(Integer delaiPaiement) {
+        this.delaiPaiement = delaiPaiement;
+    }
+
+    public BigDecimal getRemise() {
+        return remise;
+    }
+
+    public void setRemise(BigDecimal remise) {
+        this.remise = remise;
+    }
+
     public BigDecimal getPlafondEncours() {
         return plafondEncours;
     }
@@ -119,27 +181,11 @@ public class Client {
         this.actif = actif;
     }
 
-    public Integer getDelaiPaiement() {
-        return delaiPaiement;
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
     }
 
-    public void setDelaiPaiement(Integer delaiPaiement) {
-        this.delaiPaiement = delaiPaiement;
-    }
-
-    public String getIce() {
-        return ice;
-    }
-
-    public void setIce(String ice) {
-        this.ice = ice;
-    }
-
-    public BigDecimal getRemise() {
-        return remise;
-    }
-
-    public void setRemise(BigDecimal remise) {
-        this.remise = remise;
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
     }
 }
