@@ -35,36 +35,20 @@ public class ContactClient {
     public ContactClient() {
     }
 
-    public Integer getClientId() {
-        return clientId;
-    }
-
-    public void setClientId(Integer clientId) {
-        this.clientId = clientId;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = email;
-    }
-
-    public String getFonction() {
-        return fonction;
-    }
-
-    public void setFonction(String fonction) {
-        this.fonction = fonction;
-    }
-
     public Integer getId() {
         return id;
     }
 
     public void setId(Integer id) {
         this.id = id;
+    }
+
+    public Integer getClientId() {
+        return clientId;
+    }
+
+    public void setClientId(Integer clientId) {
+        this.clientId = clientId;
     }
 
     public String getNom() {
@@ -83,12 +67,20 @@ public class ContactClient {
         this.prenom = prenom;
     }
 
-    public Boolean getPrincipal() {
-        return principal;
+    public String getFonction() {
+        return fonction;
     }
 
-    public void setPrincipal(Boolean principal) {
-        this.principal = principal;
+    public void setFonction(String fonction) {
+        this.fonction = fonction;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
     }
 
     public String getTelephone() {
@@ -97,5 +89,13 @@ public class ContactClient {
 
     public void setTelephone(String telephone) {
         this.telephone = telephone;
+    }
+
+    public Boolean getPrincipal() {
+        return principal;
+    }
+
+    public void setPrincipal(Boolean principal) {
+        this.principal = principal;
     }
 }

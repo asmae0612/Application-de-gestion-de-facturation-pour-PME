@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
-import { api } from "../api/client";
+import { api, apiFichier } from "../api/client";
 
 export default function Factures() {
   const queryClient = useQueryClient();
@@ -11,6 +11,7 @@ export default function Factures() {
   const [delai, setDelai] = useState(30);
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
+  const [envoiId, setEnvoiId] = useState(null); // facture en cours d'envoi
 
   const facturesQ = useQuery({
     queryKey: ["factures", filtre],
@@ -53,12 +54,48 @@ export default function Factures() {
     onError: (e) => { setMessage(""); setErreur(e.message); },
   });
 
+  // Envoie la facture au client par e-mail (PDF en pièce jointe)
+  const envoyer = useMutation({
+    mutationFn: (id) => api(`/api/factures/${id}/envoyer`, { method: "POST" }),
+    onSuccess: (r) => {
+      setMessage(`Facture envoyée à ${r.destinataire}`);
+      setErreur("");
+    },
+    onError: (e) => { setMessage(""); setErreur(e.message); },
+    onSettled: () => setEnvoiId(null),
+  });
+
+  function lancerEnvoi(id) {
+    setEnvoiId(id);
+    envoyer.mutate(id);
+  }
+
+  // Télécharge le PDF de la facture (la route demande le token)
+  async function telechargerPdf(f) {
+    try {
+      const blob = await apiFichier(`/api/factures/${f.id}/pdf`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${f.numero || "facture-" + f.id}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setErreur("");
+    } catch (e) {
+      setMessage("");
+      setErreur(e.message);
+    }
+  }
+
   if (facturesQ.isLoading) return <p>Chargement...</p>;
   if (facturesQ.error) return <p style={{ color: "red" }}>{facturesQ.error.message}</p>;
 
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const reste = (f) => (Number(f.montantTtc ?? f.totalTtc ?? 0) - Number(f.montantPaye ?? 0)).toFixed(2);
+
+  // Une facture peut être envoyée si elle est validée (ni brouillon, ni annulée)
+  const envoyable = (f) => f.statut !== "BROUILLON" && f.statut !== "ANNULEE";
 
   // Commandes livrées qui n'ont pas encore de facture
   const dejaFacturees = new Set((facturesQ.data || []).map((f) => f.commandeId));
@@ -82,8 +119,14 @@ export default function Factures() {
     actions: (
       <>
         <button onClick={() => setDetailId(f.id)}>Détail</button>{" "}
+        <button onClick={() => telechargerPdf(f)}>PDF</button>{" "}
         {f.statut === "BROUILLON" && (
           <button onClick={() => valider.mutate(f.id)}>Valider</button>
+        )}
+        {envoyable(f) && (
+          <button onClick={() => lancerEnvoi(f.id)} disabled={envoiId === f.id}>
+            {envoiId === f.id ? "Envoi..." : "Envoyer par e-mail"}
+          </button>
         )}
       </>
     ),
@@ -153,6 +196,12 @@ export default function Factures() {
           <h3>
             Détail {detailQ.data.numero}{" "}
             <span style={{ color: couleur[detailQ.data.statut] }}>({detailQ.data.statut})</span>{" "}
+            <button onClick={() => telechargerPdf(detailQ.data)}>PDF</button>{" "}
+            {envoyable(detailQ.data) && (
+              <button onClick={() => lancerEnvoi(detailQ.data.id)} disabled={envoiId === detailQ.data.id}>
+                {envoiId === detailQ.data.id ? "Envoi..." : "Envoyer par e-mail"}
+              </button>
+            )}{" "}
             <button onClick={() => setDetailId(null)}>Fermer</button>
           </h3>
           {detailQ.data.statut !== "BROUILLON" && (
