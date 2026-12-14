@@ -53,7 +53,9 @@ import com.pme.service.ProduitService;
 import com.pme.service.StockService;
 import com.pme.controller.UtilisateurController;
 import com.pme.service.UtilisateurService;
-
+import com.pme.controller.RelanceController;
+import com.pme.repository.RelanceRepository;
+import com.pme.service.RelanceService;
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -153,7 +155,10 @@ public class Main {
         new LivraisonController(livraisonService).register(app);
         new UtilisateurController(new UtilisateurService(utilisateurRepository, auditService)).register(app);
         new LitigeController(litigeService).register(app);
-
+        RelanceService relanceService = new RelanceService(
+                factureRepository, new RelanceRepository(ds), emailClientRepository,
+                mailService, auditService);
+        new RelanceController(relanceService).register(app);
         app.start(7070);
     }
 }

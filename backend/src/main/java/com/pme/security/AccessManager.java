@@ -71,5 +71,8 @@ public class AccessManager {
         if (ecriture && path.startsWith("/api/litiges") && !admin && !financier) {
             throw new AppException(403, "Acces refuse");
         }
+        if (ecriture && path.startsWith("/api/relances") && !admin && !financier) {
+            throw new AppException(403, "Acces refuse");
+        }
     }
 }
