@@ -3,11 +3,12 @@ package com.pme.service;
 import com.pme.domain.Client;
 import com.pme.domain.ContactClient;
 import com.pme.exception.AppException;
-import com.pme.orm.Transaction;
 import com.pme.repository.ClientRepository;
 import com.pme.repository.ContactClientRepository;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 
 public class ContactClientService {
@@ -25,8 +26,6 @@ public class ContactClientService {
         this.auditService = auditService;
     }
 
-    // ---------- Lecture ----------
-
     public List<ContactClient> findByClientId(int clientId) {
         verifierClientExiste(clientId);
         return contactRepo.findByClientId(clientId);
@@ -39,13 +38,10 @@ public class ContactClientService {
                 .orElseThrow(() -> new AppException(404, "Contact introuvable : " + contactId));
     }
 
-    // ---------- Création ----------
-
     public ContactClient create(int clientId, ContactClient data, Integer userId) {
         Client client = verifierClientExiste(clientId);
         verifierContact(data);
 
-        data.setId(null);
         data.setClientId(clientId);
         data.setNom(data.getNom().trim());
         data.setPrenom(nettoyer(data.getPrenom()));
@@ -54,33 +50,32 @@ public class ContactClientService {
         data.setTelephone(nettoyer(data.getTelephone()));
 
         List<ContactClient> existants = contactRepo.findByClientId(clientId);
-        if (existants.isEmpty()) {
-            data.setPrincipal(true);
-        } else if (data.getPrincipal() == null) {
-            data.setPrincipal(false);
-        }
+        boolean principal = existants.isEmpty() || Boolean.TRUE.equals(data.getPrincipal());
+        data.setPrincipal(principal);
 
-        ContactClient saved = Transaction.run(ds, conn -> {
-            if (Boolean.TRUE.equals(data.getPrincipal())) {
-                for (ContactClient autre : existants) {
-                    if (Boolean.TRUE.equals(autre.getPrincipal())) {
-                        autre.setPrincipal(false);
-                        contactRepo.save(conn, autre);
-                    }
+        ContactClient saved;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                if (principal) {
+                    contactRepo.clearPrincipal(conn, clientId, null);
                 }
+                saved = contactRepo.insert(conn, data);
+                conn.commit();
+            } catch (Exception e) {
+                conn.rollback();
+                throw new RuntimeException("Erreur création contact", e);
             }
-            return contactRepo.save(conn, data);
-        });
+        } catch (SQLException e) {
+            throw new RuntimeException("Erreur connexion SQL", e);
+        }
 
         if (auditService != null) {
             auditService.log(userId, "CREATION", "CONTACT_CLIENT", saved.getId(),
                     "Contact " + saved.getNom() + " ajouté au client " + client.getCode());
         }
-
         return saved;
     }
-
-    // ---------- Modification ----------
 
     public ContactClient update(int clientId, int contactId, ContactClient data, Integer userId) {
         Client client = verifierClientExiste(clientId);
@@ -92,33 +87,34 @@ public class ContactClientService {
         existing.setFonction(nettoyer(data.getFonction()));
         existing.setEmail(nettoyer(data.getEmail()));
         existing.setTelephone(nettoyer(data.getTelephone()));
-
-        boolean devientPrincipal = Boolean.TRUE.equals(data.getPrincipal());
         if (data.getPrincipal() != null) {
             existing.setPrincipal(data.getPrincipal());
         }
+        boolean principal = Boolean.TRUE.equals(existing.getPrincipal());
 
-        ContactClient updated = Transaction.run(ds, conn -> {
-            if (devientPrincipal) {
-                for (ContactClient autre : contactRepo.findByClientId(clientId)) {
-                    if (Boolean.TRUE.equals(autre.getPrincipal()) && !autre.getId().equals(contactId)) {
-                        autre.setPrincipal(false);
-                        contactRepo.save(conn, autre);
-                    }
+        ContactClient updated;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                if (principal) {
+                    contactRepo.clearPrincipal(conn, clientId, contactId);
                 }
+                updated = contactRepo.update(conn, existing);
+                conn.commit();
+            } catch (Exception e) {
+                conn.rollback();
+                throw new RuntimeException("Erreur modification contact", e);
             }
-            return contactRepo.save(conn, existing);
-        });
+        } catch (SQLException e) {
+            throw new RuntimeException("Erreur connexion SQL", e);
+        }
 
         if (auditService != null) {
             auditService.log(userId, "MODIFICATION", "CONTACT_CLIENT", updated.getId(),
                     "Contact " + updated.getNom() + " modifié pour le client " + client.getCode());
         }
-
         return updated;
     }
-
-    // ---------- Suppression ----------
 
     public void delete(int clientId, int contactId, Integer userId) {
         Client client = verifierClientExiste(clientId);
@@ -131,8 +127,6 @@ public class ContactClientService {
                     "Contact " + existing.getNom() + " supprimé du client " + client.getCode());
         }
     }
-
-    // ---------- Méthodes privées ----------
 
     private Client verifierClientExiste(int clientId) {
         return clientRepo.findById(clientId)
