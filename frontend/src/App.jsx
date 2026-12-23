@@ -10,6 +10,7 @@ import Commandes from "./pages/Commandes";
 import Factures from "./pages/Factures";
 import Paiements from "./pages/Paiements";
 import Utilisateurs from "./pages/Utilisateurs";
+import AuditPage from "./pages/AuditPage";
 import { acces } from "./roles";
 import Litiges from "./pages/Litiges";
 
@@ -48,6 +49,7 @@ export default function App() {
             <Route path="/paiements" element={<AvecRole module="paiements"><Paiements /></AvecRole>} />
             <Route path="/litiges" element={<AvecRole module="litiges"><Litiges /></AvecRole>} />
             <Route path="/utilisateurs" element={<AvecRole module="utilisateurs"><Utilisateurs /></AvecRole>} />
+            <Route path="/audit" element={<AvecRole module="audit"><AuditPage /></AvecRole>} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

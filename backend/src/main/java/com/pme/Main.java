@@ -21,6 +21,7 @@ import com.pme.controller.LivraisonController;
 import com.pme.controller.PaiementController;
 import com.pme.controller.ProduitController;
 import com.pme.controller.StockController;
+import com.pme.controller.UtilisateurController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
 import com.pme.repository.AuditLogRepository;
@@ -61,6 +62,7 @@ import com.pme.service.MailService;
 import com.pme.service.PaiementService;
 import com.pme.service.ProduitService;
 import com.pme.service.StockService;
+import com.pme.service.UtilisateurService;
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
@@ -84,7 +86,6 @@ public class Main {
                     cors.addRule(rule -> rule.anyHost()));
         });
 
-        // Erreurs métier (AppException), base de données (RepositoryException) et erreurs inattendues
         app.exception(AppException.class, (e, ctx) ->
                 ctx.status(e.status).json(Map.of("error", e.getMessage() != null ? e.getMessage() : "Erreur")));
 
@@ -98,11 +99,9 @@ public class Main {
             ctx.status(500).json(Map.of("error", e.getMessage() != null ? e.getMessage() : "Erreur serveur"));
         });
 
-        // Sécurité : toutes les routes /api/* passent par AccessManager
         JwtUtil jwt = new JwtUtil();
         app.before("/api/*", new AccessManager(jwt)::check);
 
-        // Route de santé
         app.get("/api/health", ctx -> ctx.json(Map.of("status", "ok")));
 
         // Repositories
@@ -128,6 +127,8 @@ public class Main {
         authService.creerAdminSiVide();
 
         AuditService auditService = new AuditService(auditLogRepository);
+        UtilisateurService utilisateurService = new UtilisateurService(utilisateurRepository, auditService);
+
         ClientService clientService = new ClientService(
                 clientRepository, contactClientRepository, commandeRepository,
                 factureRepository, paiementRepository, paiementFactureRepository,
@@ -161,6 +162,7 @@ public class Main {
         // Contrôleurs
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
+        new UtilisateurController(utilisateurService).register(app);
         new ClientController(clientService, auditService).register(app);
         new ContactClientController(contactClientService).register(app);
         new ProduitController(produitService).register(app);
