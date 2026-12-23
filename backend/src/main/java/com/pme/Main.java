@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.pme.config.Database;
+import com.pme.controller.AdresseClientController;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
 import com.pme.controller.ClientController;
@@ -24,6 +25,7 @@ import com.pme.controller.StockController;
 import com.pme.controller.UtilisateurController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
+import com.pme.repository.AdresseClientRepository;
 import com.pme.repository.AuditLogRepository;
 import com.pme.repository.BonLivraisonLigneRepository;
 import com.pme.repository.BonLivraisonRepository;
@@ -46,6 +48,7 @@ import com.pme.repository.ProduitRepository;
 import com.pme.repository.UtilisateurRepository;
 import com.pme.security.AccessManager;
 import com.pme.security.JwtUtil;
+import com.pme.service.AdresseClientService;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
 import com.pme.service.ClientService;
@@ -111,6 +114,7 @@ public class Main {
         UtilisateurRepository utilisateurRepository = new UtilisateurRepository(ds);
         AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
         ClientRepository clientRepository = new ClientRepository(ds);
+        AdresseClientRepository adresseClientRepository = new AdresseClientRepository(ds);
         ContactClientRepository contactClientRepository = new ContactClientRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
         DevisRepository devisRepository = new DevisRepository(ds);
@@ -136,6 +140,8 @@ public class Main {
         UtilisateurService utilisateurService = new UtilisateurService(utilisateurRepository, auditService);
 
         ClientService clientService = new ClientService(clientRepository, contactClientRepository, ds);
+        AdresseClientService adresseClientService = new AdresseClientService(
+                adresseClientRepository, clientRepository, auditService);
         ContactClientService contactClientService = new ContactClientService(
                 contactClientRepository, clientRepository, ds, auditService);
         ProduitService produitService = new ProduitService(produitRepository, auditService);
@@ -169,6 +175,7 @@ public class Main {
         new AuditController(auditService).register(app);
         new UtilisateurController(utilisateurService).register(app);
         new ClientController(clientService, auditService).register(app);
+        new AdresseClientController(adresseClientService).register(app);
         new ContactClientController(contactClientService).register(app);
         new ProduitController(produitService).register(app);
         new StockController(stockService).register(app);

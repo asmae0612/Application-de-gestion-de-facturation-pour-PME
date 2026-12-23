@@ -28,10 +28,21 @@ const CONTACT_VIDE = {
   principal: false,
 };
 
+const ADRESSE_VIDE = {
+  type: "FACTURATION",
+  libelle: "",
+  rue: "",
+  ville: "",
+  codePostal: "",
+  pays: "Maroc",
+  parDefaut: false,
+};
+
 export default function Clients() {
   const queryClient = useQueryClient();
   const ecriture = peutEcrire("clients");
 
+  const [recherche, setRecherche] = useState("");
   const [form, setForm] = useState(VIDE);
   const [editId, setEditId] = useState(null);
   const [ouvert, setOuvert] = useState(false);
@@ -40,12 +51,15 @@ export default function Clients() {
   const [contactForm, setContactForm] = useState(CONTACT_VIDE);
   const [editContactId, setEditContactId] = useState(null);
 
+  const [clientAdresses, setClientAdresses] = useState(null);
+  const [adresseForm, setAdresseForm] = useState(ADRESSE_VIDE);
+
   const [clientHistoriqueId, setClientHistoriqueId] = useState(null);
 
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
 
-  const { data, isLoading, error } = useQuery({
+  const { data = [], isLoading, error } = useQuery({
     queryKey: ["clients"],
     queryFn: () => api("/api/clients"),
   });
@@ -58,6 +72,16 @@ export default function Clients() {
     queryKey: ["client-contacts", clientContacts?.id],
     queryFn: () => api(`/api/clients/${clientContacts.id}/contacts`),
     enabled: Boolean(clientContacts?.id),
+  });
+
+  const {
+    data: adresses = [],
+    isLoading: loadingAdresses,
+    error: errorAdresses,
+  } = useQuery({
+    queryKey: ["client-adresses", clientAdresses?.id],
+    queryFn: () => api(`/api/clients/${clientAdresses.id}/adresses`),
+    enabled: Boolean(clientAdresses?.id),
   });
 
   const {
@@ -79,6 +103,33 @@ export default function Clients() {
   function resetContactForm() {
     setContactForm(CONTACT_VIDE);
     setEditContactId(null);
+  }
+
+  function resetAdresseForm() {
+    setAdresseForm(ADRESSE_VIDE);
+  }
+
+  function ouvrirContacts(c) {
+    setClientAdresses(null);
+    setClientHistoriqueId(null);
+    setClientContacts(c);
+    resetContactForm();
+    setErreur("");
+  }
+
+  function ouvrirAdresses(c) {
+    setClientContacts(null);
+    setClientHistoriqueId(null);
+    setClientAdresses(c);
+    resetAdresseForm();
+    setErreur("");
+  }
+
+  function ouvrirHistorique(id) {
+    setClientContacts(null);
+    setClientAdresses(null);
+    setClientHistoriqueId(id);
+    setErreur("");
   }
 
   const enregistrer = useMutation({
@@ -152,6 +203,42 @@ export default function Clients() {
     },
   });
 
+  const ajouterAdresse = useMutation({
+    mutationFn: () =>
+      api(`/api/clients/${clientAdresses.id}/adresses`, {
+        method: "POST",
+        body: {
+          ...adresseForm,
+          pays: adresseForm.pays?.trim() || "Maroc",
+          parDefaut: Boolean(adresseForm.parDefaut),
+        },
+      }),
+    onSuccess: () => {
+      setMessage("Adresse ajoutée");
+      setErreur("");
+      resetAdresseForm();
+      queryClient.invalidateQueries({ queryKey: ["client-adresses", clientAdresses.id] });
+    },
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+    },
+  });
+
+  const supprimerAdresse = useMutation({
+    mutationFn: (adresseId) =>
+      api(`/api/clients/${clientAdresses.id}/adresses/${adresseId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setMessage("Adresse supprimée");
+      setErreur("");
+      queryClient.invalidateQueries({ queryKey: ["client-adresses", clientAdresses.id] });
+    },
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+    },
+  });
+
   function modifier(c) {
     setForm({
       type: c.type ?? "PARTICULIER",
@@ -169,12 +256,6 @@ export default function Clients() {
     });
     setEditId(c.id);
     setOuvert(true);
-  }
-
-  function ouvrirContacts(c) {
-    setClientContacts(c);
-    resetContactForm();
-    setErreur("");
   }
 
   function preparerEditionContact(ct) {
@@ -199,17 +280,32 @@ export default function Clients() {
     onChange: (e) => setContactForm({ ...contactForm, [cle]: e.target.value }),
   });
 
+  const champAdresse = (cle) => ({
+    value: adresseForm[cle],
+    onChange: (e) => setAdresseForm({ ...adresseForm, [cle]: e.target.value }),
+  });
+
   if (isLoading) return <p>Chargement...</p>;
   if (error) return <p style={{ color: "red" }}>{error.message}</p>;
 
-  const lignes = data.map((c) => ({
+  const q = recherche.trim().toLowerCase();
+  const clientsFiltres = q
+    ? data.filter((c) =>
+        [c.code, c.nom, c.prenom, c.ville, c.email, c.telephone]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q))
+      )
+    : data;
+
+  const lignes = clientsFiltres.map((c) => ({
     ...c,
     nomComplet: c.prenom ? `${c.nom} ${c.prenom}` : c.nom,
     etat: c.actif ? "Actif" : "Désactivé",
     actions: (
       <>
-        <button type="button" onClick={() => setClientHistoriqueId(c.id)}>Historique</button>{" "}
+        <button type="button" onClick={() => ouvrirHistorique(c.id)}>Historique</button>{" "}
         <button type="button" onClick={() => ouvrirContacts(c)}>Contacts</button>{" "}
+        <button type="button" onClick={() => ouvrirAdresses(c)}>Adresses</button>{" "}
         {ecriture && (
           <>
             <button type="button" onClick={() => modifier(c)}>Modifier</button>{" "}
@@ -228,11 +324,19 @@ export default function Clients() {
       {erreur && <p style={{ color: "red" }}>{erreur}</p>}
       {message && <p style={{ color: "green" }}>{message}</p>}
 
-      {ecriture && !ouvert && (
-        <button type="button" onClick={() => setOuvert(true)} style={{ marginBottom: 20 }}>
-          + Nouveau client
-        </button>
-      )}
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center" }}>
+        {ecriture && !ouvert && (
+          <button type="button" onClick={() => setOuvert(true)}>
+            + Nouveau client
+          </button>
+        )}
+        <input
+          placeholder="Rechercher (code, nom, ville, e-mail...)"
+          value={recherche}
+          onChange={(e) => setRecherche(e.target.value)}
+          style={{ width: 300 }}
+        />
+      </div>
 
       {ecriture && ouvert && (
         <div style={{ marginBottom: 25, padding: 15, border: "1px solid #ccc", maxWidth: 520 }}>
@@ -292,6 +396,71 @@ export default function Clients() {
         ]}
         lignes={lignes}
       />
+
+      {clientAdresses && (
+        <div style={{ marginTop: 25, padding: 15, border: "1px solid #888" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h3>Adresses — {clientAdresses.nom} ({clientAdresses.code})</h3>
+            <button type="button" onClick={() => setClientAdresses(null)}>Fermer</button>
+          </div>
+
+          {errorAdresses ? (
+            <p style={{ color: "red" }}>{errorAdresses.message}</p>
+          ) : loadingAdresses ? (
+            <p>Chargement des adresses...</p>
+          ) : (
+            <ul>
+              {adresses.map((ad) => (
+                <li key={ad.id} style={{ marginBottom: 8 }}>
+                  <strong>{ad.type}</strong>
+                  {ad.libelle ? ` — ${ad.libelle}` : ""}
+                  {ad.rue ? ` | ${ad.rue}` : ""}
+                  {ad.codePostal ? ` ${ad.codePostal}` : ""}
+                  {ad.ville ? ` ${ad.ville}` : ""}
+                  {ad.pays ? ` (${ad.pays})` : ""}
+                  {ad.parDefaut ? " [Par défaut]" : ""}{" "}
+                  {ecriture && (
+                    <button type="button" onClick={() => supprimerAdresse.mutate(ad.id)}>
+                      Supprimer
+                    </button>
+                  )}
+                </li>
+              ))}
+              {adresses.length === 0 && <li>Aucune adresse enregistrée.</li>}
+            </ul>
+          )}
+
+          {ecriture && (
+            <div style={{ marginTop: 12 }}>
+              <h4>Ajouter une adresse</h4>
+              <select {...champAdresse("type")} style={{ marginRight: 8 }}>
+                <option value="FACTURATION">Facturation</option>
+                <option value="LIVRAISON">Livraison</option>
+              </select>
+              <input placeholder="Libellé" {...champAdresse("libelle")} style={{ marginRight: 8 }} />
+              <input placeholder="Rue *" {...champAdresse("rue")} style={{ marginRight: 8 }} />
+              <input placeholder="Ville" {...champAdresse("ville")} style={{ marginRight: 8 }} />
+              <input placeholder="Code postal" {...champAdresse("codePostal")} style={{ marginRight: 8, width: 100 }} />
+              <input placeholder="Pays" {...champAdresse("pays")} style={{ marginRight: 8, width: 110 }} />
+              <label style={{ marginRight: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(adresseForm.parDefaut)}
+                  onChange={(e) => setAdresseForm({ ...adresseForm, parDefaut: e.target.checked })}
+                />{" "}
+                Par défaut
+              </label>
+              <button
+                type="button"
+                onClick={() => ajouterAdresse.mutate()}
+                disabled={!adresseForm.rue.trim()}
+              >
+                Ajouter
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {clientContacts && (
         <div style={{ marginTop: 25, padding: 15, border: "1px solid #888" }}>
