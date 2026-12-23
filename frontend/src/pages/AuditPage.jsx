@@ -9,6 +9,7 @@ export default function AuditPage() {
   const [au, setAu] = useState("");
   const [loading, setLoading] = useState(false);
   const [erreur, setErreur] = useState("");
+  const [majLe, setMajLe] = useState("");
 
   async function chargerLogs(filtres = { utilisateurId, entite, du, au }) {
     setLoading(true);
@@ -20,10 +21,12 @@ export default function AuditPage() {
       if (filtres.entite?.trim()) params.set("entite", filtres.entite.trim());
       if (filtres.du) params.set("du", filtres.du);
       if (filtres.au) params.set("au", filtres.au);
+      params.set("_ts", String(Date.now()));
 
       const qs = params.toString();
       const data = await api(qs ? `/api/audit?${qs}` : "/api/audit");
       setLogs(Array.isArray(data) ? data : data?.items ?? []);
+      setMajLe(new Date().toLocaleTimeString());
     } catch (e) {
       setLogs([]);
       setErreur(e?.message || "Impossible de charger le journal d'audit");
@@ -34,6 +37,10 @@ export default function AuditPage() {
 
   useEffect(() => {
     chargerLogs({ utilisateurId: "", entite: "", du: "", au: "" });
+
+    const onFocus = () => chargerLogs();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   function onFiltrer(e) {
@@ -70,9 +77,11 @@ export default function AuditPage() {
         <input type="date" value={du} onChange={(e) => setDu(e.target.value)} />
         <input type="date" value={au} onChange={(e) => setAu(e.target.value)} />
         <button type="submit" disabled={loading}>Filtrer</button>
+        <button type="button" onClick={() => chargerLogs()} disabled={loading}>Actualiser</button>
         <button type="button" onClick={onReinitialiser} disabled={loading}>Réinitialiser</button>
       </form>
 
+      {majLe && <p style={{ fontSize: 12, color: "#666" }}>Dernière mise à jour : {majLe}</p>}
       {loading && <p>Chargement...</p>}
       {erreur && <p style={{ color: "crimson" }}>{erreur}</p>}
 
