@@ -12,6 +12,31 @@ const FORM_INITIAL = {
   seuilAlerte: 5,
 };
 
+const STORAGE_RESTAURES_KEY = "produits_audit_restaures_v1";
+
+function chargerIdsRestaures() {
+  try {
+    const raw = localStorage.getItem(STORAGE_RESTAURES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function sauvegarderIdsRestaures(ids) {
+  try {
+    localStorage.setItem(STORAGE_RESTAURES_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function cleLogAudit(log, idx) {
+  if (log?.id != null) return String(log.id);
+  return `${log?.entiteId ?? log?.entityId ?? ""}-${log?.createdAt ?? log?.timestamp ?? idx}`;
+}
+
 function formatDH(val) {
   if (val === null || val === undefined || val === "") return "-";
   const num = Number(val);
@@ -22,6 +47,55 @@ function formatDH(val) {
   })} DH`;
 }
 
+function formatDate(val) {
+  if (!val) return "—";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleString("fr-FR");
+}
+
+function formaterDetailsHistorique(details) {
+  const raw = String(details ?? "").replace(/^"+|"+$/g, "").trim();
+  if (!raw) return "—";
+  return raw.split("|")[0].trim();
+}
+
+function extraireSnapshotDepuisDetails(details) {
+  const raw = String(details ?? "");
+  const nomMatch = raw.match(/\(([^)]+)\)/);
+  const nom =
+    nomMatch?.[1]?.trim() ||
+    raw
+      .split("|")[0]
+      .replace(/^"?Suppression produit\s*/i, "")
+      .replace(/"?$/g, "")
+      .trim() ||
+    "Produit restauré";
+
+  const getNum = (key, fallback) => {
+    const m = raw.match(new RegExp(`${key}=([^\\s|]+)`));
+    if (!m || m[1] === "null") return fallback;
+    const n = Number(m[1]);
+    return Number.isNaN(n) ? fallback : n;
+  };
+
+  const getBool = (key, fallback) => {
+    const m = raw.match(new RegExp(`${key}=([^\\s|]+)`));
+    if (!m || m[1] === "null") return fallback;
+    return m[1] === "true";
+  };
+
+  return {
+    nom,
+    categorieId: getNum("cat", null),
+    prixVente: getNum("prix", 0),
+    tauxTva: getNum("tva", 20),
+    quantiteStock: Math.max(0, getNum("stock", 0)),
+    seuilAlerte: Math.max(0, getNum("seuil", 5)),
+    gereEnStock: getBool("stockGere", true),
+  };
+}
+
 export default function Produits() {
   const queryClient = useQueryClient();
 
@@ -30,6 +104,8 @@ export default function Produits() {
   const [recherche, setRecherche] = useState("");
   const [filtreCategorieId, setFiltreCategorieId] = useState("");
   const [filtreStockBas, setFiltreStockBas] = useState(false);
+  const [afficherHistorique, setAfficherHistorique] = useState(true);
+  const [idsRestaures, setIdsRestaures] = useState(() => chargerIdsRestaures());
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
 
@@ -43,8 +119,18 @@ export default function Produits() {
     queryFn: () => api("/api/categories?actives=true"),
   });
 
+  const {
+    data: auditLogs = [],
+    error: auditError,
+    isLoading: auditLoading,
+  } = useQuery({
+    queryKey: ["audit"],
+    queryFn: () => api("/api/audit"),
+    retry: false,
+  });
+
   const categoriesProduit = useMemo(
-    () => categories.filter((c) => c.type === "PRODUIT" || c.type === "MIXTE"),
+    () => categories.filter((c) => c.type === "PRODUIT" || c.type === "SERVICE"),
     [categories]
   );
 
@@ -52,6 +138,20 @@ export default function Produits() {
     () => new Map(categories.map((c) => [c.id, c.nom])),
     [categories]
   );
+
+  const setRestaures = useMemo(() => new Set(idsRestaures), [idsRestaures]);
+
+  const historiqueSuppressions = useMemo(() => {
+    if (!Array.isArray(auditLogs)) return [];
+    return auditLogs
+      .filter((log, idx) => {
+        const entite = String(log.entite ?? log.entity ?? "").toUpperCase();
+        const action = String(log.action ?? "").toUpperCase();
+        if (entite !== "PRODUIT" || action !== "DELETE") return false;
+        return !setRestaures.has(cleLogAudit(log, idx));
+      })
+      .slice(0, 20);
+  }, [auditLogs, setRestaures]);
 
   useEffect(() => {
     if (!edition) return;
@@ -66,6 +166,7 @@ export default function Produits() {
     queryClient.invalidateQueries({ queryKey: ["produits"] });
     queryClient.invalidateQueries({ queryKey: ["categories"] });
     queryClient.invalidateQueries({ queryKey: ["stock"] });
+    queryClient.invalidateQueries({ queryKey: ["audit"] });
   }
 
   const creer = useMutation({
@@ -113,14 +214,68 @@ export default function Produits() {
     onError: (e) => setErreur(e.message),
   });
 
+  const reactiver = useMutation({
+    mutationFn: (p) =>
+      api(`/api/produits/${p.id}`, {
+        method: "PUT",
+        body: {
+          nom: p.nom,
+          categorieId: p.categorieId ?? null,
+          prixVente: Number(p.prixVente),
+          tauxTva: Number(p.tauxTva ?? 20),
+          quantiteStock: Math.max(0, Number(p.quantiteStock) || 0),
+          seuilAlerte: Math.max(0, Number(p.seuilAlerte) || 5),
+          actif: true,
+        },
+      }),
+    onSuccess: (res) => {
+      setErreur("");
+      setMessage(`Produit ${res?.nom ?? ""} réactivé`);
+      rafraichir();
+    },
+    onError: (e) => setErreur(e.message),
+  });
+
+  const restaurerDepuisHistorique = useMutation({
+    mutationFn: async ({ log, key }) => {
+      const snap = extraireSnapshotDepuisDetails(log.details ?? log.message);
+      const res = await api("/api/produits", {
+        method: "POST",
+        body: {
+          ...snap,
+          actif: true,
+        },
+      });
+      return { res, key };
+    },
+    onSuccess: ({ res, key }) => {
+      setIdsRestaures((prev) => {
+        if (prev.includes(key)) return prev;
+        const next = [...prev, key];
+        sauvegarderIdsRestaures(next);
+        return next;
+      });
+      setErreur("");
+      setMessage(
+        `Produit "${res?.nom ?? ""}" réactivé (${res?.code ?? ""}, ${formatDH(res?.prixVente)}, stock ${res?.quantiteStock ?? 0})`
+      );
+      rafraichir();
+    },
+    onError: (e) => setErreur(e.message),
+  });
+
   const supprimer = useMutation({
     mutationFn: (id) => api(`/api/produits/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       setErreur("");
-      setMessage("Produit supprimé");
+      setMessage("Produit supprimé (ajouté à l'historique)");
       rafraichir();
     },
-    onError: (e) => setErreur(e.message),
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message || "Suppression impossible");
+      rafraichir();
+    },
   });
 
   function demarrerEdition(p) {
@@ -219,10 +374,20 @@ export default function Produits() {
           <button
             type="button"
             onClick={() => demarrerEdition(p)}
-            disabled={modifier.isPending || supprimer.isPending}
+            disabled={modifier.isPending || supprimer.isPending || reactiver.isPending}
           >
             Modifier
           </button>
+          {!p.actif && (
+            <button
+              type="button"
+              onClick={() => reactiver.mutate(p)}
+              disabled={reactiver.isPending}
+              style={{ color: "#166534" }}
+            >
+              Réactiver
+            </button>
+          )}
           <button
             type="button"
             onClick={() => confirmerSuppression(p)}
@@ -232,6 +397,45 @@ export default function Produits() {
             Supprimer
           </button>
         </div>
+      ),
+    };
+  });
+
+  const lignesHistorique = historiqueSuppressions.map((log, idx) => {
+    const key = cleLogAudit(log, idx);
+    const detailsBrut = log.details ?? log.message ?? "";
+    const enCours =
+      restaurerDepuisHistorique.isPending &&
+      restaurerDepuisHistorique.variables?.key === key;
+
+    return {
+      id: key,
+      date: formatDate(log.createdAt ?? log.dateCreation ?? log.timestamp),
+      actionBadge: (
+        <span
+          style={{
+            padding: "2px 8px",
+            borderRadius: 999,
+            fontSize: 12,
+            fontWeight: 600,
+            background: "#fee2e2",
+            color: "#991b1b",
+          }}
+        >
+          Supprimé
+        </span>
+      ),
+      produitId: log.entiteId ?? log.entityId ?? "—",
+      details: formaterDetailsHistorique(detailsBrut),
+      actions: (
+        <button
+          type="button"
+          onClick={() => restaurerDepuisHistorique.mutate({ log, key })}
+          disabled={restaurerDepuisHistorique.isPending}
+          style={{ color: "#166534" }}
+        >
+          {enCours ? "Réactivation..." : "Réactiver"}
+        </button>
       ),
     };
   });
@@ -392,6 +596,40 @@ export default function Produits() {
         ]}
         lignes={lignes}
       />
+
+      {!auditError && (
+        <div
+          style={{
+            marginTop: 22,
+            padding: 14,
+            border: "1px solid #e5e7eb",
+            borderRadius: 8,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <h3 style={{ margin: 0 }}>Historique des produits supprimés</h3>
+            <button type="button" onClick={() => setAfficherHistorique((v) => !v)}>
+              {afficherHistorique ? "Masquer" : "Afficher"}
+            </button>
+          </div>
+          {afficherHistorique && (
+            auditLoading ? (
+              <p style={{ margin: 0, color: "#6b7280" }}>Chargement de l&apos;historique...</p>
+            ) : (
+              <DataTable
+                colonnes={[
+                  { cle: "date", titre: "Date" },
+                  { cle: "actionBadge", titre: "Action" },
+                  { cle: "produitId", titre: "ID Produit" },
+                  { cle: "details", titre: "Détails" },
+                  { cle: "actions", titre: "Actions" },
+                ]}
+                lignes={lignesHistorique}
+              />
+            )
+          )}
+        </div>
+      )}
 
       {edition && (
         <div

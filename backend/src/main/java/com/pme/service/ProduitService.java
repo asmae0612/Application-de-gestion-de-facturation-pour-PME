@@ -150,10 +150,42 @@ public class ProduitService {
 
     public void delete(int id, Integer userId) {
         Produit p = findById(id);
+
+        if (repo.estCommande(id)) {
+            auditService.log(
+                    userId,
+                    "DELETE_BLOCKED",
+                    "PRODUIT",
+                    id,
+                    "Suppression refusée : produit " + p.getCode() + " (" + p.getNom() + ") déjà présent dans une commande"
+            );
+            throw new AppException(
+                    409,
+                    "Impossible de supprimer le produit " + p.getCode() + " : il est déjà lié à une commande"
+            );
+        }
+
         if (!repo.deleteById(id)) {
             throw new AppException(404, "Produit introuvable : " + id);
         }
-        auditService.log(userId, "DELETE", "PRODUIT", id, "Suppression produit " + p.getCode());
+
+        auditService.log(
+                userId,
+                "DELETE",
+                "PRODUIT",
+                id,
+                String.format(
+                        "Suppression produit %s (%s) | cat=%s prix=%s tva=%s stock=%s seuil=%s stockGere=%s",
+                        p.getCode(),
+                        p.getNom(),
+                        p.getCategorieId(),
+                        p.getPrixVente(),
+                        p.getTauxTva(),
+                        p.getQuantiteStock(),
+                        p.getSeuilAlerte(),
+                        p.getGereEnStock()
+                )
+        );
     }
 
     public List<Produit> getAlertesStockBas() {
