@@ -1,9 +1,10 @@
 package com.pme.service;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import com.pme.domain.AuditLog;
 import com.pme.repository.AuditLogRepository;
+
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -31,7 +32,7 @@ public class AuditService {
             e.printStackTrace(); // l'audit ne doit jamais bloquer le reste
         }
     }
-    // Transforme un texte simple en JSON valide : CLI-005 Test  ->  "CLI-005 Test"
+
     private String toJson(String texte) {
         try {
             return JSON.writeValueAsString(texte == null ? "" : texte);
@@ -40,8 +41,11 @@ public class AuditService {
         }
     }
 
-    // Lecture via le mini-ORM (ou tri/limite si tu ajoutes une méthode dans AuditLogRepository)
     public List<AuditLog> findAll() {
         return repo.findAll();
+    }
+    public List<AuditLog> findFiltered(Integer utilisateurId, String entite,
+                                       LocalDateTime du, LocalDateTime au) {
+        return repo.findFiltered(utilisateurId, entite, du, au);
     }
 }

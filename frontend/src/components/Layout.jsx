@@ -11,6 +11,7 @@ const MENU = [
   { to: "/paiements", titre: "Paiements", module: "paiements" },
   { to: "/litiges", titre: "Litiges", module: "litiges" },
   { to: "/utilisateurs", titre: "Utilisateurs", module: "utilisateurs" },
+  { to: "/audit", titre: "Audit", module: "audit" },
 ];
 
 export default function Layout() {

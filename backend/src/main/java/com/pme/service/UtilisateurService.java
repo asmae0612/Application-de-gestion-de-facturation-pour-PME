@@ -80,6 +80,8 @@ public class UtilisateurService {
         if (password != null) {
             verifierMotDePasse(password);
             u.setPasswordHash(BCrypt.hashpw(password, BCrypt.gensalt(10)));
+        } else {
+            u.setPasswordHash(null);
         }
         repo.save(u);
 
@@ -91,6 +93,7 @@ public class UtilisateurService {
         if (id == userId && !actif)
             throw new AppException(400, "Vous ne pouvez pas désactiver votre propre compte");
         Utilisateur u = findById(id);
+        u.setPasswordHash(null);
         u.setActif(actif);
         repo.save(u);
 

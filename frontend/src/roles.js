@@ -8,8 +8,17 @@ export const ROLES = {
       "Consulter le journal d'audit",
       "Accès à tous les modules",
     ],
-    acces: { clients: "ecriture", produits: "ecriture", devis: "ecriture", commandes: "ecriture",
-             factures: "ecriture", paiements: "ecriture", litiges: "ecriture", utilisateurs: "ecriture" },
+    acces: {
+      clients: "ecriture",
+      produits: "ecriture",
+      devis: "ecriture",
+      commandes: "ecriture",
+      factures: "ecriture",
+      paiements: "ecriture",
+      litiges: "ecriture",
+      utilisateurs: "ecriture",
+      audit: "lecture",
+    },
   },
   RESPONSABLE_COMMERCIAL: {
     libelle: "Responsable commercial",
@@ -19,7 +28,12 @@ export const ROLES = {
       "Gérer les commandes et les livraisons",
       "Suivre les ventes",
     ],
-    acces: { clients: "ecriture", produits: "ecriture", devis: "ecriture", commandes: "ecriture" },
+    acces: {
+      clients: "ecriture",
+      produits: "ecriture",
+      devis: "ecriture",
+      commandes: "ecriture",
+    },
   },
   AGENT_FACTURATION: {
     libelle: "Agent de facturation",
@@ -28,7 +42,11 @@ export const ROLES = {
       "Valider les factures (elles sont alors verrouillées)",
       "Suivre les livraisons liées à la facturation",
     ],
-    acces: { clients: "lecture", commandes: "lecture", factures: "ecriture" },
+    acces: {
+      clients: "lecture",
+      commandes: "lecture",
+      factures: "ecriture",
+    },
   },
   GESTIONNAIRE_FINANCIER: {
     libelle: "Gestionnaire financier",
@@ -37,8 +55,13 @@ export const ROLES = {
       "Surveiller les retards, relances et litiges",
       "Suivre les créances et la situation financière",
     ],
-    acces: { clients: "lecture", commandes: "lecture", factures: "ecriture",
-             paiements: "ecriture", litiges: "ecriture" },
+    acces: {
+      clients: "lecture",
+      commandes: "lecture",
+      factures: "ecriture",
+      paiements: "ecriture",
+      litiges: "ecriture",
+    },
   },
 };
 

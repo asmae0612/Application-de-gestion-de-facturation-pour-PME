@@ -16,7 +16,6 @@ public class AuthService {
         this.jwt = jwt;
     }
 
-    // Vérifie le mot de passe et renvoie un token
     public String login(String login, String password) {
         if (login == null || password == null)
             throw new AppException(400, "Identifiant et mot de passe obligatoires");
@@ -38,7 +37,6 @@ public class AuthService {
         return repo.findById(id).orElseThrow(() -> new AppException(404, "Utilisateur introuvable"));
     }
 
-    // Crée admin / admin123 si la table est vide
     public void creerAdminSiVide() {
         if (!repo.findAll().isEmpty()) return;
         Utilisateur admin = new Utilisateur();
