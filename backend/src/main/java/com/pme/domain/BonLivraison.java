@@ -1,32 +1,18 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-@Table(name = "bon_livraison")
 public class BonLivraison {
 
-    @Id
-    @Column(name = "id")
     private Integer id;
-    @Column(name = "numero")
     private String numero;
-    @Column(name = "commande_id")
     private Integer commandeId;
-    @Column(name = "date_livraison")
     private LocalDate dateLivraison;
-    @Column(name = "adresse_livraison")
     private String adresseLivraison;
-    @Column(name = "created_at")
     private LocalDateTime createdAt;
-
-    // pas de @Column : sert seulement au JSON
     private List<BonLivraisonLigne> lignes = new ArrayList<>();
 
     public BonLivraison() {}

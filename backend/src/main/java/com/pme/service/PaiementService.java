@@ -5,19 +5,24 @@ import com.pme.domain.Paiement;
 import com.pme.domain.PaiementFacture;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
-import com.pme.orm.Transaction;
 import com.pme.repository.FactureRepository;
 import com.pme.repository.PaiementFactureRepository;
 import com.pme.repository.PaiementRepository;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public class PaiementService {
@@ -39,8 +44,6 @@ public class PaiementService {
         this.ds = ds;
         this.audit = audit;
     }
-
-    // ---------- Lecture ----------
 
     public List<Paiement> findAll() {
         Map<Integer, String> numeros = factureRepo.findAll().stream()
@@ -65,10 +68,6 @@ public class PaiementService {
         return p;
     }
 
-    // ---------- Enregistrement ----------
-    // Corps : { factureId, montant, modePaiement | mode, notes | reference }
-    //     ou  { modePaiement, notes, allocations: [{factureId, montant}, ...] }
-
     @SuppressWarnings("unchecked")
     public Paiement enregistrer(Map<String, Object> body, Integer userId) {
         String mode = texte(body, "modePaiement");
@@ -77,7 +76,6 @@ public class PaiementService {
             throw new AppException(400, "Mode invalide : " + MODES);
         final String modeFinal = mode;
 
-        // Allocations demandées : factureId -> montant
         Map<Integer, BigDecimal> demandes = new LinkedHashMap<>();
         if (body.get("allocations") instanceof List<?> liste) {
             for (Object o : liste) {
@@ -98,62 +96,69 @@ public class PaiementService {
         if (notes == null) notes = texte(body, "reference");
         final String notesFinal = notes;
 
-        Paiement saved = Transaction.run(ds, conn -> {
-            // 1. Vérifier chaque facture (même client, payable, montant <= reste)
-            Integer clientId = null;
-            for (Map.Entry<Integer, BigDecimal> e : demandes.entrySet()) {
-                Facture f = factureRepo.findById(conn, e.getKey())
-                        .orElseThrow(() -> new AppException(404, "Facture introuvable : " + e.getKey()));
-                if (!PAYABLES.contains(f.getStatut()))
-                    throw new AppException(400, "Facture " + f.getNumero() + " non payable (statut "
-                            + f.getStatut() + ")");
-                if (clientId == null) clientId = f.getClientId();
-                else if (!clientId.equals(f.getClientId()))
-                    throw new AppException(400, "Toutes les factures doivent appartenir au même client");
-                if (e.getValue().compareTo(f.getResteAPayer()) > 0)
-                    throw new AppException(400, "Facture " + f.getNumero() + " : reste à payer = "
-                            + f.getResteAPayer());
-            }
+        Paiement saved;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Integer clientId = null;
+                for (Map.Entry<Integer, BigDecimal> e : demandes.entrySet()) {
+                    Facture f = factureRepo.findById(conn, e.getKey())
+                            .orElseThrow(() -> new AppException(404, "Facture introuvable : " + e.getKey()));
+                    if (!PAYABLES.contains(f.getStatut()))
+                        throw new AppException(400, "Facture " + f.getNumero() + " non payable (statut "
+                                + f.getStatut() + ")");
+                    if (clientId == null) clientId = f.getClientId();
+                    else if (!clientId.equals(f.getClientId()))
+                        throw new AppException(400, "Toutes les factures doivent appartenir au même client");
+                    if (e.getValue().compareTo(f.getResteAPayer()) > 0)
+                        throw new AppException(400, "Facture " + f.getNumero() + " : reste à payer = "
+                                + f.getResteAPayer());
+                }
 
-            // 2. Le paiement
-            Paiement p = new Paiement();
-            p.setReference("T" + System.nanoTime());
-            p.setClientId(clientId);
-            p.setDatePaiement(LocalDate.now());
-            p.setModePaiement(modeFinal);
-            p.setMontant(total);
-            p.setNotes(notesFinal);
-            p.setCreatedAt(LocalDateTime.now());
-            repo.save(conn, p);
-            p.setReference(String.format("PAY-%d-%04d", LocalDate.now().getYear(), p.getId()));
-            repo.save(conn, p);
+                Paiement p = new Paiement();
+                p.setReference("T" + System.nanoTime());
+                p.setClientId(clientId);
+                p.setDatePaiement(LocalDate.now());
+                p.setModePaiement(modeFinal);
+                p.setMontant(total);
+                p.setNotes(notesFinal);
+                p.setCreatedAt(LocalDateTime.now());
+                repo.save(conn, p);
+                p.setReference(String.format("PAY-%d-%04d", LocalDate.now().getYear(), p.getId()));
+                repo.save(conn, p);
 
-            // 3. Allocations + mise à jour atomique des factures
-            List<PaiementFacture> allocs = new ArrayList<>();
-            for (Map.Entry<Integer, BigDecimal> e : demandes.entrySet()) {
-                if (appliquerSurFacture(conn, e.getKey(), e.getValue()) == 0)
-                    throw new AppException(409, "Paiement refusé : la facture " + e.getKey()
-                            + " a changé (reste insuffisant ou statut modifié)");
-                PaiementFacture pf = new PaiementFacture();
-                pf.setPaiementId(p.getId());
-                pf.setFactureId(e.getKey());
-                pf.setMontantAlloue(e.getValue());
-                pf.setCreatedAt(LocalDateTime.now());
-                allocRepo.save(conn, pf);
-                allocs.add(pf);
+                List<PaiementFacture> allocs = new ArrayList<>();
+                for (Map.Entry<Integer, BigDecimal> e : demandes.entrySet()) {
+                    if (appliquerSurFacture(conn, e.getKey(), e.getValue()) == 0)
+                        throw new AppException(409, "Paiement refusé : la facture " + e.getKey()
+                                + " a changé (reste insuffisant ou statut modifié)");
+                    PaiementFacture pf = new PaiementFacture();
+                    pf.setPaiementId(p.getId());
+                    pf.setFactureId(e.getKey());
+                    pf.setMontantAlloue(e.getValue());
+                    pf.setCreatedAt(LocalDateTime.now());
+                    allocRepo.save(conn, pf);
+                    allocs.add(pf);
+                }
+                p.setAllocations(allocs);
+                saved = p;
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new RepositoryException("Erreur SQL lors de l'enregistrement du paiement", e);
+            } finally {
+                conn.setAutoCommit(true);
             }
-            p.setAllocations(allocs);
-            return p;
-        });
+        } catch (SQLException e) {
+            throw new RepositoryException("Erreur connexion SQL", e);
+        }
 
         audit.log(userId, "PAIEMENT", "PAIEMENT", saved.getId(),
                 saved.getReference() + " : " + saved.getMontant() + " DH (" + saved.getModePaiement() + ")");
         return findById(saved.getId());
     }
 
-    // ---------- Méthodes privées ----------
-
-    // Une seule requête : jamais plus que le total TTC, même avec deux paiements simultanés
     private int appliquerSurFacture(Connection conn, int factureId, BigDecimal montant) {
         String sql = "UPDATE facture SET montant_paye = montant_paye + ?, "
                 + "statut = CASE WHEN montant_paye + ? >= total_ttc THEN 'PAYEE' ELSE 'PARTIELLEMENT_PAYEE' END, "
@@ -190,7 +195,7 @@ public class PaiementService {
     private BigDecimal nombre(Object v) {
         if (v == null) throw new AppException(400, "montant obligatoire");
         try {
-            return new BigDecimal(String.valueOf(v)).setScale(2, java.math.RoundingMode.HALF_UP);
+            return new BigDecimal(String.valueOf(v)).setScale(2, RoundingMode.HALF_UP);
         } catch (NumberFormatException e) {
             throw new AppException(400, "Montant invalide : " + v);
         }
