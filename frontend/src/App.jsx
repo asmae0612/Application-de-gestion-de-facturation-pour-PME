@@ -5,6 +5,7 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Clients from "./pages/Clients";
 import Produits from "./pages/Produits";
+import Categories from "./pages/Categories";
 import Devis from "./pages/Devis";
 import Commandes from "./pages/Commandes";
 import Factures from "./pages/Factures";
@@ -22,8 +23,9 @@ function Protege({ children }) {
 }
 
 // Redirige vers l'accueil si le rôle n'a pas accès au module
-function AvecRole({ module, children }) {
-  return acces(module) ? children : <Navigate to="/" replace />;
+function AvecRole({ module, fallbackModule, children }) {
+  const autorise = acces(module) || (fallbackModule ? acces(fallbackModule) : false);
+  return autorise ? children : <Navigate to="/" replace />;
 }
 
 export default function App() {
@@ -43,6 +45,14 @@ export default function App() {
             <Route path="/clients" element={<AvecRole module="clients"><Clients /></AvecRole>} />
             <Route path="/" element={<Dashboard />} />
             <Route path="/produits" element={<AvecRole module="produits"><Produits /></AvecRole>} />
+            <Route
+              path="/categories"
+              element={
+                <AvecRole module="categories" fallbackModule="produits">
+                  <Categories />
+                </AvecRole>
+              }
+            />
             <Route path="/devis" element={<AvecRole module="devis"><Devis /></AvecRole>} />
             <Route path="/commandes" element={<AvecRole module="commandes"><Commandes /></AvecRole>} />
             <Route path="/factures" element={<AvecRole module="factures"><Factures /></AvecRole>} />
