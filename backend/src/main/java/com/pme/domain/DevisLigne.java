@@ -1,46 +1,22 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
-
 import java.math.BigDecimal;
 
-@Table(name = "devis_ligne")
 public class DevisLigne {
 
-    @Id
-    @Column(name = "id")
     private Integer id;
-
-    @Column(name = "devis_id")
     private Integer devisId;
-
-    @Column(name = "produit_id")
     private Integer produitId;
-
-    @Column(name = "service_id")
     private Integer serviceId;
-
-    @Column(name = "designation")
     private String designation;
-
-    @Column(name = "quantite")
     private Integer quantite;
-
-    @Column(name = "prix_unitaire")
     private BigDecimal prixUnitaire;
-
-    @Column(name = "remise")
     private BigDecimal remise = BigDecimal.ZERO;
-
-    @Column(name = "taux_tva")
     private BigDecimal tauxTva;
-
-    @Column(name = "total_ht")
     private BigDecimal totalHt = BigDecimal.ZERO;
 
-    public DevisLigne() {}
+    public DevisLigne() {
+    }
 
     public Integer getId() { return id; }
     public void setId(Integer id) { this.id = id; }

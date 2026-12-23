@@ -15,7 +15,6 @@ import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 
-/** Génère le PDF d'un devis avec OpenPDF. */
 public class DevisPdfService {
 
     public byte[] generer(Devis d, String nomClient) {

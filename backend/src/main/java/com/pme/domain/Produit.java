@@ -1,159 +1,63 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
-
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
-@Table(name = "produit")
 public class Produit {
-
-    @Id
-    @Column(name = "id")
     private Integer id;
-
-    @Column(name = "code")
     private String code;
-
-    @Column(name = "nom")
     private String nom;
-
-    @Column(name = "description")
     private String description;
-
-    @Column(name = "categorie_id")
     private Integer categorieId;
-
-    @Column(name = "prix_vente")
+    private String categorieNom; // Champ Java uniquement (issu du LEFT JOIN)
     private BigDecimal prixVente;
+    private BigDecimal tauxTva;
+    private Boolean gereEnStock;
+    private Integer quantiteStock;
+    private Integer seuilAlerte;
+    private Boolean actif;
+    private Instant createdAt;
+    private Instant updatedAt;
 
-    @Column(name = "taux_tva")
-    private BigDecimal tauxTva = new BigDecimal("20");
+    public Integer getId() { return id; }
+    public void setId(Integer id) { this.id = id; }
 
-    @Column(name = "gere_en_stock")
-    private Boolean gereEnStock = true;
+    public String getCode() { return code; }
+    public void setCode(String code) { this.code = code; }
 
-    @Column(name = "quantite_stock")
-    private Integer quantiteStock = 0;
+    public String getNom() { return nom; }
+    public void setNom(String nom) { this.nom = nom; }
 
-    @Column(name = "seuil_alerte")
-    private Integer seuilAlerte = 5;
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
 
-    @Column(name = "actif")
-    private Boolean actif = true;
+    public Integer getCategorieId() { return categorieId; }
+    public void setCategorieId(Integer categorieId) { this.categorieId = categorieId; }
 
-    @Column(name = "created_at")
-    private LocalDateTime createdAt;
+    public String getCategorieNom() { return categorieNom; }
+    public void setCategorieNom(String categorieNom) { this.categorieNom = categorieNom; }
 
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
+    public BigDecimal getPrixVente() { return prixVente; }
+    public void setPrixVente(BigDecimal prixVente) { this.prixVente = prixVente; }
 
-    public Produit() {
-    }
+    public BigDecimal getTauxTva() { return tauxTva; }
+    public void setTauxTva(BigDecimal tauxTva) { this.tauxTva = tauxTva; }
 
-    public Integer getId() {
-        return id;
-    }
+    public Boolean getGereEnStock() { return gereEnStock; }
+    public void setGereEnStock(Boolean gereEnStock) { this.gereEnStock = gereEnStock; }
 
-    public void setId(Integer id) {
-        this.id = id;
-    }
+    public Integer getQuantiteStock() { return quantiteStock; }
+    public void setQuantiteStock(Integer quantiteStock) { this.quantiteStock = quantiteStock; }
 
-    public String getCode() {
-        return code;
-    }
+    public Integer getSeuilAlerte() { return seuilAlerte; }
+    public void setSeuilAlerte(Integer seuilAlerte) { this.seuilAlerte = seuilAlerte; }
 
-    public void setCode(String code) {
-        this.code = code;
-    }
+    public Boolean getActif() { return actif; }
+    public void setActif(Boolean actif) { this.actif = actif; }
 
-    public String getNom() {
-        return nom;
-    }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 
-    public void setNom(String nom) {
-        this.nom = nom;
-    }
-
-    public String getDescription() {
-        return description;
-    }
-
-    public void setDescription(String description) {
-        this.description = description;
-    }
-
-    public Integer getCategorieId() {
-        return categorieId;
-    }
-
-    public void setCategorieId(Integer categorieId) {
-        this.categorieId = categorieId;
-    }
-
-    public BigDecimal getPrixVente() {
-        return prixVente;
-    }
-
-    public void setPrixVente(BigDecimal prixVente) {
-        this.prixVente = prixVente;
-    }
-
-    public BigDecimal getTauxTva() {
-        return tauxTva;
-    }
-
-    public void setTauxTva(BigDecimal tauxTva) {
-        this.tauxTva = tauxTva;
-    }
-
-    public Boolean getGereEnStock() {
-        return gereEnStock;
-    }
-
-    public void setGereEnStock(Boolean gereEnStock) {
-        this.gereEnStock = gereEnStock;
-    }
-
-    public Integer getQuantiteStock() {
-        return quantiteStock;
-    }
-
-    public void setQuantiteStock(Integer quantiteStock) {
-        this.quantiteStock = quantiteStock;
-    }
-
-    public Integer getSeuilAlerte() {
-        return seuilAlerte;
-    }
-
-    public void setSeuilAlerte(Integer seuilAlerte) {
-        this.seuilAlerte = seuilAlerte;
-    }
-
-    public Boolean getActif() {
-        return actif;
-    }
-
-    public void setActif(Boolean actif) {
-        this.actif = actif;
-    }
-
-    public LocalDateTime getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(LocalDateTime createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public LocalDateTime getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(LocalDateTime updatedAt) {
-        this.updatedAt = updatedAt;
-    }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

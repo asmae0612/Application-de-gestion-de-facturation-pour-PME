@@ -15,28 +15,33 @@ public class CategorieController {
 
     public void register(Javalin app) {
         app.get("/api/categories", this::getAll);
-        app.get("/api/categories/{id}", this::getById);
         app.get("/api/categories/type/{type}", this::getByType);
+        app.get("/api/categories/{id}", this::getById);
         app.post("/api/categories", this::create);
         app.put("/api/categories/{id}", this::update);
         app.delete("/api/categories/{id}", this::delete);
     }
 
     private void getAll(Context ctx) {
+        String type = ctx.queryParam("type");
         boolean activesSeulement = Boolean.parseBoolean(
                 ctx.queryParamAsClass("actives", String.class).getOrDefault("false")
         );
-        ctx.json(service.findAll(activesSeulement));
-    }
-
-    private void getById(Context ctx) {
-        int id = Integer.parseInt(ctx.pathParam("id"));
-        ctx.json(service.findById(id));
+        if (type != null && !type.isBlank()) {
+            ctx.json(service.findAll(type, activesSeulement ? Boolean.TRUE : null));
+        } else {
+            ctx.json(service.findAll(activesSeulement));
+        }
     }
 
     private void getByType(Context ctx) {
         String type = ctx.pathParam("type");
         ctx.json(service.findByType(type));
+    }
+
+    private void getById(Context ctx) {
+        int id = Integer.parseInt(ctx.pathParam("id"));
+        ctx.json(service.findById(id));
     }
 
     private void create(Context ctx) {

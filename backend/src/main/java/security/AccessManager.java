@@ -42,11 +42,12 @@ public class AccessManager {
         boolean agent = "AGENT_FACTURATION".equals(role);
         boolean financier = "GESTIONNAIRE_FINANCIER".equals(role);
 
-        // Clients, stock, devis, produits, commandes (et livraisons) : écriture admin + commercial
+        // Clients, stock, devis, produits, catégories, commandes (et livraisons) : écriture admin + commercial
         if (ecriture && (path.startsWith("/api/clients")
                 || path.startsWith("/api/stock")
                 || path.startsWith("/api/devis")
                 || path.startsWith("/api/produits")
+                || path.startsWith("/api/categories")
                 || path.startsWith("/api/commandes"))
                 && !admin && !commercial) {
             throw new AppException(403, "Acces refuse");

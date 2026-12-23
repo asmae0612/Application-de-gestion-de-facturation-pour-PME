@@ -8,6 +8,7 @@ import com.pme.config.Database;
 import com.pme.controller.AdresseClientController;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
+import com.pme.controller.CategorieController;
 import com.pme.controller.ClientController;
 import com.pme.controller.CommandeController;
 import com.pme.controller.CommandeLigneController;
@@ -29,6 +30,7 @@ import com.pme.repository.AdresseClientRepository;
 import com.pme.repository.AuditLogRepository;
 import com.pme.repository.BonLivraisonLigneRepository;
 import com.pme.repository.BonLivraisonRepository;
+import com.pme.repository.CategorieRepository;
 import com.pme.repository.ClientRepository;
 import com.pme.repository.CommandeLigneRepository;
 import com.pme.repository.CommandeRepository;
@@ -51,6 +53,7 @@ import com.pme.security.JwtUtil;
 import com.pme.service.AdresseClientService;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
+import com.pme.service.CategorieService;
 import com.pme.service.ClientService;
 import com.pme.service.CommandeLigneService;
 import com.pme.service.CommandeService;
@@ -116,6 +119,7 @@ public class Main {
         ClientRepository clientRepository = new ClientRepository(ds);
         AdresseClientRepository adresseClientRepository = new AdresseClientRepository(ds);
         ContactClientRepository contactClientRepository = new ContactClientRepository(ds);
+        CategorieRepository categorieRepository = new CategorieRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
         DevisRepository devisRepository = new DevisRepository(ds);
         CommandeRepository commandeRepository = new CommandeRepository(ds);
@@ -144,13 +148,16 @@ public class Main {
                 adresseClientRepository, clientRepository, auditService);
         ContactClientService contactClientService = new ContactClientService(
                 contactClientRepository, clientRepository, ds, auditService);
-        ProduitService produitService = new ProduitService(produitRepository, auditService);
+        CategorieService categorieService = new CategorieService(categorieRepository, auditService);
+        ProduitService produitService = new ProduitService(produitRepository, ds, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
+
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
         MailService mailService = new MailService();
         DevisPdfService devisPdfService = new DevisPdfService();
         DevisEnvoiService devisEnvoiService = new DevisEnvoiService(
                 devisService, devisPdfService, mailService, emailClientRepository, auditService);
+
         CommandeService commandeService = new CommandeService(
                 commandeRepository, devisService, ds, auditService);
         CommandeLigneService commandeLigneService = new CommandeLigneService(
@@ -177,6 +184,7 @@ public class Main {
         new ClientController(clientService, auditService).register(app);
         new AdresseClientController(adresseClientService).register(app);
         new ContactClientController(contactClientService).register(app);
+        new CategorieController(categorieService).register(app);
         new ProduitController(produitService).register(app);
         new StockController(stockService).register(app);
         new DevisController(devisService).register(app);
