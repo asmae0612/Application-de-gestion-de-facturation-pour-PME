@@ -135,10 +135,7 @@ public class Main {
         AuditService auditService = new AuditService(auditLogRepository);
         UtilisateurService utilisateurService = new UtilisateurService(utilisateurRepository, auditService);
 
-        ClientService clientService = new ClientService(
-                clientRepository, contactClientRepository, commandeRepository,
-                factureRepository, paiementRepository, paiementFactureRepository,
-                litigeRepository, ds);
+        ClientService clientService = new ClientService(clientRepository, contactClientRepository, ds);
         ContactClientService contactClientService = new ContactClientService(
                 contactClientRepository, clientRepository, ds, auditService);
         ProduitService produitService = new ProduitService(produitRepository, auditService);

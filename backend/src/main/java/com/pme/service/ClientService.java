@@ -1,56 +1,28 @@
 package com.pme.service;
 
 import com.pme.domain.Client;
-import com.pme.domain.Commande;
-import com.pme.domain.Facture;
-import com.pme.domain.Litige;
-import com.pme.domain.Paiement;
-import com.pme.domain.PaiementFacture;
 import com.pme.exception.AppException;
-import com.pme.orm.Transaction;
 import com.pme.repository.ClientRepository;
-import com.pme.repository.CommandeRepository;
 import com.pme.repository.ContactClientRepository;
-import com.pme.repository.FactureRepository;
-import com.pme.repository.LitigeRepository;
-import com.pme.repository.PaiementFactureRepository;
-import com.pme.repository.PaiementRepository;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 public class ClientService {
 
     private final ClientRepository repo;
     private final ContactClientRepository contactRepo;
-    private final CommandeRepository commandeRepo;
-    private final FactureRepository factureRepo;
-    private final PaiementRepository paiementRepo;
-    private final PaiementFactureRepository paiementFactureRepo;
-    private final LitigeRepository litigeRepo;
     private final DataSource ds;
 
-    public ClientService(ClientRepository repo,
-                         ContactClientRepository contactRepo,
-                         CommandeRepository commandeRepo,
-                         FactureRepository factureRepo,
-                         PaiementRepository paiementRepo,
-                         PaiementFactureRepository paiementFactureRepo,
-                         LitigeRepository litigeRepo,
-                         DataSource ds) {
+    public ClientService(ClientRepository repo, ContactClientRepository contactRepo, DataSource ds) {
         this.repo = repo;
         this.contactRepo = contactRepo;
-        this.commandeRepo = commandeRepo;
-        this.factureRepo = factureRepo;
-        this.paiementRepo = paiementRepo;
-        this.paiementFactureRepo = paiementFactureRepo;
-        this.litigeRepo = litigeRepo;
         this.ds = ds;
     }
 
@@ -64,59 +36,41 @@ public class ClientService {
 
     public Map<String, Object> getHistorique(int id) {
         Client client = findById(id);
-
-        List<Commande> commandes = commandeRepo.findAll().stream()
-                .filter(c -> c.getClientId() != null && c.getClientId().equals(id))
-                .toList();
-
-        List<Facture> factures = factureRepo.findAll().stream()
-                .filter(f -> f.getClientId() != null && f.getClientId().equals(id))
-                .toList();
-
-        Set<Integer> factureIds = factures.stream()
-                .map(Facture::getId)
-                .filter(fid -> fid != null)
-                .collect(Collectors.toSet());
-
-        Set<Integer> paiementIds = paiementFactureRepo.findAll().stream()
-                .filter(pf -> pf.getFactureId() != null && factureIds.contains(pf.getFactureId()))
-                .map(PaiementFacture::getPaiementId)
-                .filter(pid -> pid != null)
-                .collect(Collectors.toSet());
-
-        List<Paiement> paiements = paiementRepo.findAll().stream()
-                .filter(p -> p.getId() != null && paiementIds.contains(p.getId()))
-                .toList();
-
-        List<Litige> litiges = litigeRepo.findAll().stream()
-                .filter(l -> l.getFactureId() != null && factureIds.contains(l.getFactureId()))
-                .toList();
-
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("client", client);
         res.put("contacts", contactRepo.findByClientId(id));
-        res.put("commandes", commandes);
-        res.put("factures", factures);
-        res.put("paiements", paiements);
-        res.put("litiges", litiges);
+        res.put("commandes", repo.findCommandesByClientId(id));
+        res.put("factures", repo.findFacturesByClientId(id));
+        res.put("paiements", repo.findPaiementsByClientId(id));
+        res.put("litiges", repo.findLitigesByClientId(id));
         return res;
     }
 
     public Client create(Client c) {
         verifier(c);
-        c.setId(null);
         c.setActif(true);
         if (c.getDelaiPaiement() == null) c.setDelaiPaiement(30);
         if (c.getRemise() == null) c.setRemise(BigDecimal.ZERO);
         if (c.getPays() == null || c.getPays().isBlank()) c.setPays("Maroc");
         if (c.getCreatedAt() == null) c.setCreatedAt(LocalDateTime.now());
-        c.setCode("T" + System.nanoTime());
+        c.setCode("TEMP");
 
-        return Transaction.run(ds, conn -> {
-            repo.save(conn, c);
-            c.setCode(String.format("CLI-%03d", c.getId()));
-            return repo.save(conn, c);
-        });
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                repo.insert(conn, c);
+                String code = String.format("CLI-%03d", c.getId());
+                repo.updateCode(conn, c.getId(), code);
+                c.setCode(code);
+                conn.commit();
+                return c;
+            } catch (Exception e) {
+                conn.rollback();
+                throw new RuntimeException("Erreur création client", e);
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Erreur connexion SQL", e);
+        }
     }
 
     public Client update(int id, Client data) {
@@ -129,19 +83,18 @@ public class ClientService {
         c.setTelephone(data.getTelephone());
         c.setAdresse(data.getAdresse());
         c.setVille(data.getVille());
-        c.setPays(data.getPays() != null && !data.getPays().isBlank() ? data.getPays() : c.getPays());
+        if (data.getPays() != null && !data.getPays().isBlank()) c.setPays(data.getPays());
         c.setIce(data.getIce());
-        c.setDelaiPaiement(data.getDelaiPaiement() != null ? data.getDelaiPaiement() : c.getDelaiPaiement());
-        c.setRemise(data.getRemise() != null ? data.getRemise() : c.getRemise());
+        if (data.getDelaiPaiement() != null) c.setDelaiPaiement(data.getDelaiPaiement());
+        if (data.getRemise() != null) c.setRemise(data.getRemise());
         c.setPlafondEncours(data.getPlafondEncours());
         if (data.getActif() != null) c.setActif(data.getActif());
-        return repo.save(c);
+        return repo.update(c);
     }
 
     public void deactivate(int id) {
-        Client c = findById(id);
-        c.setActif(false);
-        repo.save(c);
+        findById(id);
+        repo.deactivate(id);
     }
 
     private void verifier(Client c) {
