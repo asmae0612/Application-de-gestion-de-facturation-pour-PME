@@ -3,12 +3,42 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
 import { api } from "../api/client";
 
+const ETAT_BADGES = {
+  EN_PREPARATION: { bg: "#eef2ff", color: "#3730a3", label: "En préparation" },
+  ENVOYE: { bg: "#e0f2fe", color: "#075985", label: "Envoyé" },
+  ACCEPTE: { bg: "#dcfce7", color: "#166534", label: "Accepté" },
+  REFUSE: { bg: "#fee2e2", color: "#991b1b", label: "Refusé" },
+  EXPIRE: { bg: "#f3f4f6", color: "#4b5563", label: "Expiré" },
+};
+
+function formatDH(val) {
+  if (val === null || val === undefined || val === "") return "-";
+  const num = Number(val);
+  if (Number.isNaN(num)) return String(val);
+  return `${num.toLocaleString("fr-FR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} DH`;
+}
+
 export default function Devis() {
   const queryClient = useQueryClient();
+
+  // Création
   const [clientId, setClientId] = useState("");
   const [produitId, setProduitId] = useState("");
   const [quantite, setQuantite] = useState(1);
+  const [notes, setNotes] = useState("");
   const [lignes, setLignes] = useState([]);
+
+  // Édition
+  const [edition, setEdition] = useState(null);
+  const [editProduitId, setEditProduitId] = useState("");
+  const [editQuantite, setEditQuantite] = useState(1);
+
+  // Devis déjà transformés en commande (clé: id devis -> numéro commande)
+  const [transformes, setTransformes] = useState({});
+
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
 
@@ -25,13 +55,37 @@ export default function Devis() {
     mutationFn: () =>
       api("/api/devis", {
         method: "POST",
-        body: { clientId: Number(clientId), lignes },
+        body: {
+          clientId: Number(clientId),
+          notes: notes.trim() || null,
+          lignes,
+        },
       }),
     onSuccess: () => {
       setLignes([]);
       setClientId("");
+      setNotes("");
       setErreur("");
       setMessage("Devis créé");
+      rafraichir();
+    },
+    onError: (e) => setErreur(e.message),
+  });
+
+  const modifier = useMutation({
+    mutationFn: (payload) =>
+      api(`/api/devis/${payload.id}`, {
+        method: "PUT",
+        body: {
+          dateValidite: payload.dateValidite || null,
+          notes: payload.notes?.trim() || null,
+          lignes: payload.lignes,
+        },
+      }),
+    onSuccess: (res) => {
+      setEdition(null);
+      setErreur("");
+      setMessage(`Devis ${res?.numero ?? ""} mis à jour`);
       rafraichir();
     },
     onError: (e) => setErreur(e.message),
@@ -43,8 +97,8 @@ export default function Devis() {
       setErreur("");
       setMessage(
         res?.destinataire
-          ? `Devis envoyé à ${res.destinataire} (état : ${res.etat ?? "ENVOYE"})`
-          : "Devis envoyé par e-mail (état : ENVOYE)"
+          ? `Email a envoyer avec succes (${res.destinataire})`
+          : "Email a envoyer avec succes"
       );
       rafraichir();
     },
@@ -64,19 +118,65 @@ export default function Devis() {
 
   const transformer = useMutation({
     mutationFn: (id) => api(`/api/commandes/depuis-devis/${id}`, { method: "POST" }),
-    onSuccess: (c) => {
+    onSuccess: (c, id) => {
+      setTransformes((prev) => ({
+        ...prev,
+        [id]: c?.numero ?? "Commandé",
+      }));
       setErreur("");
-      setMessage(`Commande ${c.numero} créée`);
+      setMessage(`Commande ${c?.numero ?? ""} créée`);
       rafraichir();
     },
     onError: (e) => setErreur(e.message),
   });
 
   function ajouterLigne() {
-    if (!produitId || quantite < 1) return;
-    setLignes([...lignes, { produitId: Number(produitId), quantite: Number(quantite) }]);
+    const qte = Math.max(1, Number(quantite) || 1);
+    if (!produitId) return;
+    setLignes([...lignes, { produitId: Number(produitId), quantite: qte }]);
     setProduitId("");
     setQuantite(1);
+  }
+
+  async function ouvrirEdition(d) {
+    setErreur("");
+    try {
+      const detail = await api(`/api/devis/${d.id}`);
+      const lignesInit = Array.isArray(detail.lignes)
+        ? detail.lignes
+            .filter((l) => l.produitId != null)
+            .map((l) => ({
+              produitId: l.produitId,
+              quantite: l.quantite,
+              designation: l.designation,
+              prixUnitaire: l.prixUnitaire,
+              tauxTva: l.tauxTva,
+              remise: l.remise ?? 0,
+            }))
+        : [];
+      setEdition({
+        id: detail.id,
+        numero: detail.numero,
+        dateValidite: detail.dateValidite ?? "",
+        notes: detail.notes ?? "",
+        lignes: lignesInit,
+      });
+      setEditProduitId("");
+      setEditQuantite(1);
+    } catch (e) {
+      setErreur(e.message);
+    }
+  }
+
+  function ajouterLigneEdition() {
+    const qte = Math.max(1, Number(editQuantite) || 1);
+    if (!editProduitId || !edition) return;
+    setEdition({
+      ...edition,
+      lignes: [...edition.lignes, { produitId: Number(editProduitId), quantite: qte }],
+    });
+    setEditProduitId("");
+    setEditQuantite(1);
   }
 
   if (devisQ.isLoading) return <p>Chargement...</p>;
@@ -85,91 +185,168 @@ export default function Devis() {
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const nomProduit = (id) => produitsQ.data?.find((p) => p.id === id)?.nom ?? id;
 
-  const rows = devisQ.data.map((d) => ({
-    ...d,
-    client: nomClient(d.clientId),
-    actions: (
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {d.etat !== "ACCEPTE" && d.etat !== "REFUSE" && (
-          <button
-            onClick={() => envoyer.mutate(d.id)}
-            disabled={envoyer.isPending}
-          >
-            {d.etat === "ENVOYE" ? "Renvoyer e-mail" : "Envoyer e-mail"}
-          </button>
-        )}
+  const rows = devisQ.data.map((d) => {
+    const badge = ETAT_BADGES[d.etat] ?? {
+      bg: "#f3f4f6",
+      color: "#374151",
+      label: d.etat,
+    };
 
-        {d.etat !== "ACCEPTE" && d.etat !== "REFUSE" && (
-          <button
-            onClick={() => changerEtat.mutate({ id: d.id, etat: "ACCEPTE" })}
-            disabled={changerEtat.isPending}
-          >
-            Accepter
-          </button>
-        )}
+    const estCommande =
+      Boolean(transformes[d.id]) ||
+      Boolean(d.commandeId) ||
+      Boolean(d.transformeEnCommande) ||
+      d.etat === "COMMANDE";
 
-        {d.etat === "ENVOYE" && (
-          <button
-            onClick={() => changerEtat.mutate({ id: d.id, etat: "REFUSE" })}
-            disabled={changerEtat.isPending}
-          >
-            Refuser
-          </button>
-        )}
+    const refCommande = transformes[d.id] || d.numeroCommande || null;
 
-        {d.etat === "ACCEPTE" && (
-          <button
-            onClick={() => transformer.mutate(d.id)}
-            disabled={transformer.isPending}
-          >
-            Transformer en commande
-          </button>
-        )}
-      </div>
-    ),
-  }));
+    return {
+      ...d,
+      client: nomClient(d.clientId),
+      etat: (
+        <span
+          style={{
+            padding: "2px 8px",
+            borderRadius: 999,
+            fontSize: 12,
+            fontWeight: 600,
+            background: badge.bg,
+            color: badge.color,
+          }}
+        >
+          {badge.label}
+        </span>
+      ),
+      totalHt: formatDH(d.totalHt),
+      totalTtc: formatDH(d.totalTtc),
+      actions: (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          {d.etat !== "ACCEPTE" && d.etat !== "REFUSE" && !estCommande && (
+            <button onClick={() => ouvrirEdition(d)} disabled={modifier.isPending}>
+              Modifier
+            </button>
+          )}
+
+          {d.etat !== "ACCEPTE" && d.etat !== "REFUSE" && !estCommande && (
+            <button
+              onClick={() => envoyer.mutate(d.id)}
+              disabled={envoyer.isPending}
+            >
+              {d.etat === "ENVOYE" ? "Renvoyer e-mail" : "Envoyer e-mail"}
+            </button>
+          )}
+
+          {d.etat !== "ACCEPTE" && d.etat !== "REFUSE" && !estCommande && (
+            <button
+              onClick={() => changerEtat.mutate({ id: d.id, etat: "ACCEPTE" })}
+              disabled={changerEtat.isPending}
+            >
+              Accepter
+            </button>
+          )}
+
+          {d.etat === "ENVOYE" && !estCommande && (
+            <button
+              onClick={() => changerEtat.mutate({ id: d.id, etat: "REFUSE" })}
+              disabled={changerEtat.isPending}
+            >
+              Refuser
+            </button>
+          )}
+
+          {d.etat === "ACCEPTE" && !estCommande && (
+            <button
+              onClick={() => transformer.mutate(d.id)}
+              disabled={transformer.isPending}
+            >
+              Transformer en commande
+            </button>
+          )}
+
+          {estCommande && (
+            <span
+              style={{
+                padding: "2px 8px",
+                borderRadius: 999,
+                fontSize: 12,
+                fontWeight: 600,
+                background: "#fef3c7",
+                color: "#92400e",
+              }}
+            >
+              Commandé{refCommande ? ` (${refCommande})` : ""}
+            </span>
+          )}
+        </div>
+      ),
+    };
+  });
 
   return (
     <>
       <h1>Devis</h1>
 
-      <div style={{ marginBottom: 20 }}>
-        <h3>Nouveau devis</h3>
-        <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
-          <option value="">-- Client --</option>
-          {clientsQ.data?.filter((c) => c.actif).map((c) => (
-            <option key={c.id} value={c.id}>{c.code} - {c.nom}</option>
-          ))}
-        </select>{" "}
-        <select value={produitId} onChange={(e) => setProduitId(e.target.value)}>
-          <option value="">-- Produit --</option>
-          {produitsQ.data?.filter((p) => p.actif).map((p) => (
-            <option key={p.id} value={p.id}>{p.code} - {p.nom}</option>
-          ))}
-        </select>{" "}
-        <input
-          type="number"
-          min="1"
-          value={quantite}
-          onChange={(e) => setQuantite(e.target.value)}
-          style={{ width: 70 }}
-        />{" "}
-        <button onClick={ajouterLigne}>Ajouter la ligne</button>
+      <div style={{ marginBottom: 20, padding: 14, border: "1px solid #e5e7eb", borderRadius: 8 }}>
+        <h3 style={{ marginTop: 0 }}>Nouveau devis</h3>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
+            <option value="">-- Client --</option>
+            {clientsQ.data?.filter((c) => c.actif).map((c) => (
+              <option key={c.id} value={c.id}>{c.code} - {c.nom}</option>
+            ))}
+          </select>
 
-        <ul>
-          {lignes.map((l, i) => (
-            <li key={i}>
-              {nomProduit(l.produitId)} x {l.quantite}{" "}
-              <button onClick={() => setLignes(lignes.filter((_, j) => j !== i))}>Retirer</button>
-            </li>
-          ))}
-        </ul>
+          <select value={produitId} onChange={(e) => setProduitId(e.target.value)}>
+            <option value="">-- Produit --</option>
+            {produitsQ.data?.filter((p) => p.actif).map((p) => (
+              <option key={p.id} value={p.id}>{p.code} - {p.nom}</option>
+            ))}
+          </select>
 
-        <button onClick={() => creer.mutate()} disabled={!clientId || lignes.length === 0}>
-          Créer le devis
-        </button>
-        {erreur && <p style={{ color: "red" }}>{erreur}</p>}
-        {message && <p style={{ color: "green" }}>{message}</p>}
+          <input
+            type="number"
+            min="1"
+            value={quantite}
+            onChange={(e) => setQuantite(e.target.value)}
+            style={{ width: 75 }}
+          />
+
+          <input
+            type="text"
+            placeholder="Notes (optionnel)"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            style={{ minWidth: 180 }}
+          />
+
+          <button type="button" onClick={ajouterLigne}>Ajouter la ligne</button>
+        </div>
+
+        {lignes.length > 0 && (
+          <ul style={{ marginTop: 10 }}>
+            {lignes.map((l, i) => (
+              <li key={i}>
+                {nomProduit(l.produitId)} x {l.quantite}{" "}
+                <button type="button" onClick={() => setLignes(lignes.filter((_, j) => j !== i))}>
+                  Retirer
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div style={{ marginTop: 10 }}>
+          <button
+            type="button"
+            onClick={() => creer.mutate()}
+            disabled={!clientId || lignes.length === 0 || creer.isPending}
+          >
+            {creer.isPending ? "Création..." : "Créer le devis"}
+          </button>
+        </div>
+
+        {erreur && <p style={{ color: "red", marginBottom: 0 }}>{erreur}</p>}
+        {message && <p style={{ color: "green", marginBottom: 0 }}>{message}</p>}
       </div>
 
       <DataTable
@@ -184,6 +361,87 @@ export default function Devis() {
         ]}
         lignes={rows}
       />
+
+      {edition && (
+        <div
+          style={{
+            marginTop: 20,
+            padding: 16,
+            border: "1px solid #cbd5e1",
+            borderRadius: 8,
+            background: "#f8fafc",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h3 style={{ margin: 0 }}>Modifier {edition.numero}</h3>
+            <button type="button" onClick={() => setEdition(null)}>Fermer</button>
+          </div>
+
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+            <label>
+              Validité :{" "}
+              <input
+                type="date"
+                value={edition.dateValidite}
+                onChange={(e) => setEdition({ ...edition, dateValidite: e.target.value })}
+              />
+            </label>
+            <label>
+              Notes :{" "}
+              <input
+                type="text"
+                value={edition.notes}
+                onChange={(e) => setEdition({ ...edition, notes: e.target.value })}
+                style={{ minWidth: 220 }}
+              />
+            </label>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+            <select value={editProduitId} onChange={(e) => setEditProduitId(e.target.value)}>
+              <option value="">-- Ajouter un produit --</option>
+              {produitsQ.data?.filter((p) => p.actif).map((p) => (
+                <option key={p.id} value={p.id}>{p.code} - {p.nom}</option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min="1"
+              value={editQuantite}
+              onChange={(e) => setEditQuantite(e.target.value)}
+              style={{ width: 75 }}
+            />
+            <button type="button" onClick={ajouterLigneEdition}>Ajouter</button>
+          </div>
+
+          <ul style={{ marginTop: 10 }}>
+            {edition.lignes.map((l, i) => (
+              <li key={i}>
+                {l.designation ?? nomProduit(l.produitId)} x {l.quantite}{" "}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEdition({
+                      ...edition,
+                      lignes: edition.lignes.filter((_, j) => j !== i),
+                    })
+                  }
+                >
+                  Retirer
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <button
+            type="button"
+            onClick={() => modifier.mutate(edition)}
+            disabled={modifier.isPending || edition.lignes.length === 0}
+          >
+            {modifier.isPending ? "Enregistrement..." : "Enregistrer les modifications"}
+          </button>
+        </div>
+      )}
     </>
   );
 }
