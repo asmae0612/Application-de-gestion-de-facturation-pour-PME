@@ -47,6 +47,13 @@ public class ProduitController {
             ctx.status(HttpStatus.NO_CONTENT);
         });
 
+        app.delete("/api/produits/{id}", ctx -> {
+            int id = Integer.parseInt(ctx.pathParam("id"));
+            Integer userId = ctx.attribute("userId");
+            service.delete(id, userId);
+            ctx.status(HttpStatus.NO_CONTENT);
+        });
+
         app.get("/api/produits/tarif", ctx -> {
             BigDecimal prixUnitaire = new BigDecimal(ctx.queryParam("prixUnitaire"));
             int quantite = Integer.parseInt(ctx.queryParam("quantite"));

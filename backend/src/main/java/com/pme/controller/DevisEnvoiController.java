@@ -2,6 +2,7 @@ package com.pme.controller;
 
 import com.pme.service.DevisEnvoiService;
 import io.javalin.Javalin;
+import io.javalin.http.Context;
 
 public class DevisEnvoiController {
 
@@ -12,13 +13,11 @@ public class DevisEnvoiController {
     }
 
     public void register(Javalin app) {
-        // Envoie le devis par e-mail avec son PDF et le passe à ENVOYE
         app.post("/api/devis/{id}/envoyer", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             ctx.json(service.envoyer(id, extractUserId(ctx)));
         });
 
-        // PDF du devis (aperçu / téléchargement)
         app.get("/api/devis/{id}/pdf", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             byte[] bytes = service.pdf(id);
@@ -28,11 +27,9 @@ public class DevisEnvoiController {
         });
     }
 
-    private Integer extractUserId(io.javalin.http.Context ctx) {
+    private Integer extractUserId(Context ctx) {
         Object attr = ctx.attribute("userId");
-        if (attr instanceof Integer i) {
-            return i;
-        }
+        if (attr instanceof Integer i) return i;
         String header = ctx.header("X-User-Id");
         if (header != null && !header.isBlank()) {
             try {
