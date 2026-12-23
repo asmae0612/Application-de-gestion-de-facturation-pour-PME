@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
 import { api } from "../api/client";
@@ -8,6 +8,12 @@ const SUIVANTS = {
   CONFIRMEE: [["EN_PREPARATION", "Préparer"], ["ANNULEE", "Annuler"]],
   EN_PREPARATION: [["ANNULEE", "Annuler"]],
 };
+
+function formaterAdresse(a) {
+  return [a.type, a.libelle, a.rue, a.codePostal, a.ville, a.pays]
+    .filter(Boolean)
+    .join(" — ");
+}
 
 export default function Commandes() {
   const queryClient = useQueryClient();
@@ -36,6 +42,28 @@ export default function Commandes() {
     enabled: detailId !== null,
   });
 
+  const commandeLivraison = commandesQ.data?.find((c) => c.id === livraisonId);
+  const clientLivraisonId = commandeLivraison?.clientId ?? detailQ.data?.clientId;
+
+  const adressesQ = useQuery({
+    queryKey: ["client-adresses", clientLivraisonId],
+    queryFn: () => api(`/api/clients/${clientLivraisonId}/adresses`),
+    enabled: livraisonId !== null && Boolean(clientLivraisonId),
+  });
+
+  useEffect(() => {
+    if (livraisonId === null) return;
+    const liste = adressesQ.data;
+    if (liste?.length) {
+      const defaut = liste.find((a) => a.parDefaut) || liste[0];
+      setAdresse((prev) => prev || formaterAdresse(defaut));
+    } else if (clientLivraisonId) {
+      const cl = clientsQ.data?.find((c) => c.id === clientLivraisonId);
+      const fallback = [cl?.adresse, cl?.ville, cl?.pays].filter(Boolean).join(", ");
+      setAdresse((prev) => prev || fallback);
+    }
+  }, [livraisonId, adressesQ.data, clientLivraisonId, clientsQ.data]);
+
   function rafraichir() {
     ["commandes", "commande", "bons", "produits"].forEach((k) =>
       queryClient.invalidateQueries({ queryKey: [k] })
@@ -45,26 +73,28 @@ export default function Commandes() {
   const creer = useMutation({
     mutationFn: () =>
       api("/api/commandes", { method: "POST", body: { clientId: Number(clientId), lignes } }),
-    onSuccess: () => { setLignes([]); setClientId(""); setErreur(""); rafraichir(); },
-    onError: (e) => setErreur(e.message),
+    onSuccess: () => { setLignes([]); setClientId(""); setErreur(""); setMessage(""); rafraichir(); },
+    onError: (e) => { setMessage(""); setErreur(e.message); },
   });
 
   const changerEtat = useMutation({
     mutationFn: ({ id, etat }) =>
       api(`/api/commandes/${id}/etat`, { method: "PATCH", body: { etat } }),
     onSuccess: () => { setErreur(""); rafraichir(); },
-    onError: (e) => setErreur(e.message),
+    onError: (e) => { setMessage(""); setErreur(e.message); },
   });
+
+  const lignesLivraison = Object.entries(quantites)
+    .filter(([, q]) => Number(q) > 0)
+    .map(([id, q]) => ({ commandeLigneId: Number(id), quantiteLivree: Number(q) }));
 
   const livrer = useMutation({
     mutationFn: () =>
       api(`/api/commandes/${livraisonId}/livraisons`, {
         method: "POST",
         body: {
-          adresseLivraison: adresse || undefined,
-          lignes: Object.entries(quantites)
-            .filter(([, q]) => Number(q) > 0)
-            .map(([id, q]) => ({ commandeLigneId: Number(id), quantiteLivree: Number(q) })),
+          adresseLivraison: adresse.trim() || undefined,
+          lignes: lignesLivraison,
         },
       }),
     onSuccess: (bl) => {
@@ -75,7 +105,7 @@ export default function Commandes() {
       setAdresse("");
       rafraichir();
     },
-    onError: (e) => setErreur(e.message),
+    onError: (e) => { setMessage(""); setErreur(e.message); },
   });
 
   function ajouterLigne() {
@@ -101,7 +131,17 @@ export default function Commandes() {
           <button key={etat} onClick={() => changerEtat.mutate({ id: c.id, etat })}>{libelle}</button>
         ))}
         {(c.etat === "EN_PREPARATION" || c.etat === "PARTIELLEMENT_LIVREE") && (
-          <button onClick={() => { setLivraisonId(c.id); setDetailId(c.id); }}>Livrer</button>
+          <button
+            onClick={() => {
+              setAdresse("");
+              setQuantites({});
+              setErreur("");
+              setLivraisonId(c.id);
+              setDetailId(c.id);
+            }}
+          >
+            Livrer
+          </button>
         )}
       </>
     ),
@@ -188,27 +228,68 @@ export default function Commandes() {
           {livraisonId === detailId && (
             <div style={{ marginTop: 15 }}>
               <h4>Livrer des produits</h4>
-              <input placeholder="Adresse de livraison (facultatif)" value={adresse}
-                     onChange={(e) => setAdresse(e.target.value)} style={{ width: 300 }} />
+
+              {adressesQ.data?.length > 0 && (
+                <div style={{ marginBottom: 8 }}>
+                  <select
+                    value={adresse}
+                    onChange={(e) => setAdresse(e.target.value)}
+                    style={{ width: 420 }}
+                  >
+                    <option value="">-- Choisir une adresse du client --</option>
+                    {adressesQ.data.map((a) => {
+                      const txt = formaterAdresse(a);
+                      return (
+                        <option key={a.id} value={txt}>
+                          {txt}{a.parDefaut ? " [Défaut]" : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
+              <input
+                placeholder="Adresse de livraison *"
+                value={adresse}
+                onChange={(e) => setAdresse(e.target.value)}
+                style={{ width: 420 }}
+              />
+
               <table border="1" cellPadding="6" style={{ marginTop: 10 }}>
                 <thead><tr><th>Produit</th><th>Reste</th><th>À livrer</th></tr></thead>
                 <tbody>
                   {detailQ.data.lignes
                     .filter((l) => l.produitId && l.quantiteLivree < l.quantiteCommandee)
-                    .map((l) => (
-                      <tr key={l.id}>
-                        <td>{l.designation}</td>
-                        <td>{l.quantiteCommandee - l.quantiteLivree}</td>
-                        <td>
-                          <input type="number" min="0" style={{ width: 70 }}
-                                 value={quantites[l.id] ?? ""}
-                                 onChange={(e) => setQuantites({ ...quantites, [l.id]: e.target.value })} />
-                        </td>
-                      </tr>
-                    ))}
+                    .map((l) => {
+                      const reste = l.quantiteCommandee - l.quantiteLivree;
+                      return (
+                        <tr key={l.id}>
+                          <td>{l.designation}</td>
+                          <td>{reste}</td>
+                          <td>
+                            <input
+                              type="number"
+                              min="0"
+                              max={reste}
+                              style={{ width: 70 }}
+                              value={quantites[l.id] ?? ""}
+                              onChange={(e) => setQuantites({ ...quantites, [l.id]: e.target.value })}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
-              <button onClick={() => livrer.mutate()}>Valider la livraison</button>{" "}
+
+              <button
+                onClick={() => livrer.mutate()}
+                disabled={lignesLivraison.length === 0 || !adresse.trim()}
+                style={{ marginTop: 10 }}
+              >
+                Valider la livraison
+              </button>{" "}
               <button onClick={() => setLivraisonId(null)}>Annuler</button>
             </div>
           )}
