@@ -1,39 +1,23 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-@Table(name = "paiement")
 public class Paiement {
 
-    @Id
-    @Column(name = "id")
     private Integer id;
-    @Column(name = "reference")
     private String reference;
-    @Column(name = "client_id")
     private Integer clientId;
-    @Column(name = "date_paiement")
     private LocalDate datePaiement;
-    @Column(name = "mode_paiement")
     private String modePaiement;
-    @Column(name = "montant")
     private BigDecimal montant;
-    @Column(name = "notes")
     private String notes;
-    @Column(name = "created_at")
     private LocalDateTime createdAt;
-
-    // pas de @Column : renvoyés dans le JSON seulement
     private List<PaiementFacture> allocations = new ArrayList<>();
-    private String factures; // ex. "FAC-2026-0001, FAC-2026-0002"
+    private String factures;
 
     public Paiement() {}
 

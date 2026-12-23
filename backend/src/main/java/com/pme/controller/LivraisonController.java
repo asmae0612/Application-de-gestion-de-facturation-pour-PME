@@ -14,22 +14,18 @@ public class LivraisonController {
     }
 
     public void register(Javalin app) {
-        // Livrer des produits d'une commande
         app.post("/api/commandes/{id}/livraisons", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             BonLivraison bl = service.livrer(id, ctx.bodyAsClass(BonLivraison.class), ctx.attribute("userId"));
             ctx.status(201).json(bl);
         });
 
-        // Bons de livraison d'une commande
         app.get("/api/commandes/{id}/livraisons", ctx ->
                 ctx.json(service.parCommande(Integer.parseInt(ctx.pathParam("id")))));
 
-        // Un bon de livraison
         app.get("/api/livraisons/{id}", ctx ->
                 ctx.json(service.findById(Integer.parseInt(ctx.pathParam("id")))));
 
-        // Prestations de service
         app.post("/api/commandes/{id}/prestations", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             Prestation p = service.enregistrerPrestation(id, ctx.bodyAsClass(Prestation.class), ctx.attribute("userId"));

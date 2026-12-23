@@ -1,38 +1,20 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
-
 import java.math.BigDecimal;
 
-@Table(name = "commande_ligne")
 public class CommandeLigne {
 
-    @Id
-    @Column(name = "id")
     private Integer id;
-    @Column(name = "commande_id")
     private Integer commandeId;
-    @Column(name = "produit_id")
     private Integer produitId;
-    @Column(name = "service_id")
     private Integer serviceId;
-    @Column(name = "designation")
     private String designation;
-    @Column(name = "quantite_commandee")
     private Integer quantiteCommandee;
-    @Column(name = "quantite_livree")
     private Integer quantiteLivree = 0;
-    @Column(name = "prix_unitaire")
     private BigDecimal prixUnitaire;
-    @Column(name = "remise")
     private BigDecimal remise = BigDecimal.ZERO;
-    @Column(name = "taux_tva")
     private BigDecimal tauxTva;
-    @Column(name = "total_ht")
     private BigDecimal totalHt = BigDecimal.ZERO;
-    @Column(name = "etat")
     private String etat;
 
     public CommandeLigne() {}

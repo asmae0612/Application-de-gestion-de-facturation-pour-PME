@@ -1,51 +1,28 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-@Table(name = "commande")
 public class Commande {
 
-    @Id
-    @Column(name = "id")
     private Integer id;
-    @Column(name = "numero")
     private String numero;
-    @Column(name = "client_id")
     private Integer clientId;
-    @Column(name = "devis_id")
     private Integer devisId;
-    @Column(name = "date_commande")
     private LocalDate dateCommande;
-    @Column(name = "etat")
     private String etat = "EN_ATTENTE";
-    @Column(name = "adresse_livraison_id")
     private Integer adresseLivraisonId;
-    @Column(name = "adresse_facturation_id")
     private Integer adresseFacturationId;
-    @Column(name = "conditions_livraison")
     private String conditionsLivraison;
-    @Column(name = "conditions_paiement")
     private String conditionsPaiement;
-    @Column(name = "total_ht")
     private BigDecimal totalHt = BigDecimal.ZERO;
-    @Column(name = "total_tva")
     private BigDecimal totalTva = BigDecimal.ZERO;
-    @Column(name = "total_ttc")
     private BigDecimal totalTtc = BigDecimal.ZERO;
-    @Column(name = "created_at")
     private LocalDateTime createdAt;
-    @Column(name = "updated_at")
     private LocalDateTime updatedAt;
-
-    // pas de @Column : non stocké, sert au JSON
     private List<CommandeLigne> lignes = new ArrayList<>();
 
     public Commande() {}

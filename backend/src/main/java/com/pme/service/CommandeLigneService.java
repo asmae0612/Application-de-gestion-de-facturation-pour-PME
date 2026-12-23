@@ -2,17 +2,17 @@ package com.pme.service;
 
 import com.pme.domain.Commande;
 import com.pme.domain.CommandeLigne;
-import com.pme.domain.Produit;
 import com.pme.exception.AppException;
-import com.pme.orm.Transaction;
 import com.pme.repository.CommandeLigneRepository;
 import com.pme.repository.CommandeRepository;
-import com.pme.repository.ProduitRepository;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,20 +23,18 @@ public class CommandeLigneService {
 
     private final CommandeRepository commandeRepo;
     private final CommandeLigneRepository ligneRepo;
-    private final ProduitRepository produitRepo;
     private final DataSource ds;
     private final AuditService auditService;
 
-    public CommandeLigneService(CommandeRepository commandeRepo, CommandeLigneRepository ligneRepo,
-                                ProduitRepository produitRepo, DataSource ds, AuditService auditService) {
+    public CommandeLigneService(CommandeRepository commandeRepo,
+                                CommandeLigneRepository ligneRepo,
+                                DataSource ds,
+                                AuditService auditService) {
         this.commandeRepo = commandeRepo;
         this.ligneRepo = ligneRepo;
-        this.produitRepo = produitRepo;
         this.ds = ds;
         this.auditService = auditService;
     }
-
-    // ---------- Lecture ----------
 
     public List<CommandeLigne> findByCommande(int commandeId) {
         commandeRepo.findById(commandeId)
@@ -44,85 +42,113 @@ public class CommandeLigneService {
         return ligneRepo.findByCommande(commandeId);
     }
 
-    // ---------- Ajout ----------
-
     public Commande ajouter(int commandeId, CommandeLigne data, Integer userId) {
-        Transaction.run(ds, conn -> {
-            Commande c = enAttente(conn, commandeId);
-            List<CommandeLigne> lignes = new ArrayList<>(ligneRepo.findByCommande(commandeId));
+        if (data == null) throw new AppException(400, "Ligne obligatoire");
 
-            data.setId(null);
-            data.setCommandeId(commandeId);
-            data.setQuantiteLivree(0);
-            completer(conn, data);
-            calculer(data);
-            data.setEtat(etatStock(conn, data));
-            ligneRepo.save(conn, data);
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Commande c = enAttente(conn, commandeId);
+                List<CommandeLigne> lignes = new ArrayList<>(ligneRepo.findByCommande(conn, commandeId));
 
-            lignes.add(data);
-            recalculer(conn, c, lignes);
-            return c;
-        });
+                data.setId(null);
+                data.setCommandeId(commandeId);
+                data.setQuantiteLivree(0);
+                completerSql(conn, data);
+                calculer(data);
+                data.setEtat(etatStockSql(conn, data));
+                ligneRepo.save(conn, data);
+
+                lignes.add(data);
+                recalculer(conn, c, lignes);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL ajout ligne");
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
+        }
 
         audit(userId, "AJOUT_LIGNE", commandeId, "Ligne ajoutee : " + data.getDesignation());
         return charger(commandeId);
     }
 
-    // ---------- Modification ----------
-
     public Commande modifier(int commandeId, int ligneId, CommandeLigne data, Integer userId) {
-        Transaction.run(ds, conn -> {
-            Commande c = enAttente(conn, commandeId);
-            CommandeLigne l = trouver(conn, commandeId, ligneId);
+        if (data == null) throw new AppException(400, "Ligne obligatoire");
 
-            if (data.getDesignation() != null && !data.getDesignation().isBlank()) l.setDesignation(data.getDesignation());
-            if (data.getQuantiteCommandee() != null) l.setQuantiteCommandee(data.getQuantiteCommandee());
-            if (data.getPrixUnitaire() != null) l.setPrixUnitaire(data.getPrixUnitaire());
-            if (data.getRemise() != null) l.setRemise(data.getRemise());
-            if (data.getTauxTva() != null) l.setTauxTva(data.getTauxTva());
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Commande c = enAttente(conn, commandeId);
+                CommandeLigne l = trouver(conn, commandeId, ligneId);
 
-            completer(conn, l);
-            calculer(l);
-            l.setEtat(etatStock(conn, l));
-            ligneRepo.save(conn, l);
+                if (data.getDesignation() != null && !data.getDesignation().isBlank()) l.setDesignation(data.getDesignation());
+                if (data.getQuantiteCommandee() != null) l.setQuantiteCommandee(data.getQuantiteCommandee());
+                if (data.getPrixUnitaire() != null) l.setPrixUnitaire(data.getPrixUnitaire());
+                if (data.getRemise() != null) l.setRemise(data.getRemise());
+                if (data.getTauxTva() != null) l.setTauxTva(data.getTauxTva());
 
-            List<CommandeLigne> lignes = ligneRepo.findByCommande(commandeId).stream()
-                    .map(x -> x.getId().equals(l.getId()) ? l : x)
-                    .toList();
-            recalculer(conn, c, lignes);
-            return c;
-        });
+                completerSql(conn, l);
+                calculer(l);
+                l.setEtat(etatStockSql(conn, l));
+                ligneRepo.save(conn, l);
+
+                List<CommandeLigne> lignes = ligneRepo.findByCommande(conn, commandeId).stream()
+                        .map(x -> x.getId().equals(l.getId()) ? l : x)
+                        .toList();
+                recalculer(conn, c, lignes);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL modification ligne");
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
+        }
 
         audit(userId, "MODIF_LIGNE", commandeId, "Ligne " + ligneId + " modifiee");
         return charger(commandeId);
     }
 
-    // ---------- Suppression ----------
-
     public Commande supprimer(int commandeId, int ligneId, Integer userId) {
-        Transaction.run(ds, conn -> {
-            Commande c = enAttente(conn, commandeId);
-            trouver(conn, commandeId, ligneId);
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Commande c = enAttente(conn, commandeId);
+                trouver(conn, commandeId, ligneId);
 
-            List<CommandeLigne> restantes = ligneRepo.findByCommande(commandeId).stream()
-                    .filter(x -> !x.getId().equals(ligneId))
-                    .toList();
-            if (restantes.isEmpty())
-                throw new AppException(400, "Une commande doit garder au moins une ligne");
+                List<CommandeLigne> restantes = ligneRepo.findByCommande(conn, commandeId).stream()
+                        .filter(x -> !x.getId().equals(ligneId))
+                        .toList();
+                if (restantes.isEmpty())
+                    throw new AppException(400, "Une commande doit garder au moins une ligne");
 
-            ligneRepo.deleteById(conn, ligneId);
-            recalculer(conn, c, restantes);
-            return c;
-        });
+                ligneRepo.deleteById(conn, ligneId);
+                recalculer(conn, c, restantes);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL suppression ligne");
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
+        }
 
         audit(userId, "SUPPR_LIGNE", commandeId, "Ligne " + ligneId + " supprimee");
         return charger(commandeId);
     }
 
-    // ---------- Méthodes privées ----------
-
-    // Les lignes ne se modifient que tant que la commande est EN_ATTENTE
-    private Commande enAttente(Connection conn, int commandeId) {
+    private Commande enAttente(Connection conn, int commandeId) throws SQLException {
         Commande c = commandeRepo.findById(conn, commandeId)
                 .orElseThrow(() -> new AppException(404, "Commande introuvable : " + commandeId));
         if (!"EN_ATTENTE".equals(c.getEtat()))
@@ -130,25 +156,29 @@ public class CommandeLigneService {
         return c;
     }
 
-    private CommandeLigne trouver(Connection conn, int commandeId, int ligneId) {
+    private CommandeLigne trouver(Connection conn, int commandeId, int ligneId) throws SQLException {
         return ligneRepo.findById(conn, ligneId)
                 .filter(l -> l.getCommandeId() != null && l.getCommandeId() == commandeId)
                 .orElseThrow(() -> new AppException(404, "Ligne introuvable : " + ligneId));
     }
 
-    // Vérifie une ligne et complète ce qui manque depuis le produit
-    private void completer(Connection conn, CommandeLigne l) {
+    private void completerSql(Connection conn, CommandeLigne l) throws SQLException {
         if ((l.getProduitId() == null) == (l.getServiceId() == null))
             throw new AppException(400, "Une ligne doit avoir un produitId OU un serviceId");
         if (l.getQuantiteCommandee() == null || l.getQuantiteCommandee() <= 0)
             throw new AppException(400, "La quantité doit être positive");
 
         if (l.getProduitId() != null) {
-            Produit p = produitRepo.findById(conn, l.getProduitId())
-                    .orElseThrow(() -> new AppException(404, "Produit introuvable : " + l.getProduitId()));
-            if (l.getDesignation() == null || l.getDesignation().isBlank()) l.setDesignation(p.getNom());
-            if (l.getPrixUnitaire() == null) l.setPrixUnitaire(p.getPrixVente());
-            if (l.getTauxTva() == null) l.setTauxTva(p.getTauxTva());
+            String sql = "SELECT nom, prix_vente, taux_tva FROM produit WHERE id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, l.getProduitId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) throw new AppException(404, "Produit introuvable : " + l.getProduitId());
+                    if (l.getDesignation() == null || l.getDesignation().isBlank()) l.setDesignation(rs.getString("nom"));
+                    if (l.getPrixUnitaire() == null) l.setPrixUnitaire(rs.getBigDecimal("prix_vente"));
+                    if (l.getTauxTva() == null) l.setTauxTva(rs.getBigDecimal("taux_tva"));
+                }
+            }
         }
         if (l.getDesignation() == null || l.getDesignation().isBlank())
             throw new AppException(400, "designation obligatoire");
@@ -156,7 +186,6 @@ public class CommandeLigneService {
         if (l.getTauxTva() == null) throw new AppException(400, "tauxTva obligatoire");
         if (l.getRemise() == null) l.setRemise(BigDecimal.ZERO);
 
-        // Plus de 20 pièces : 10 % minimum
         BigDecimal remiseGros = new BigDecimal("10");
         if (l.getQuantiteCommandee() > 20 && l.getRemise().compareTo(remiseGros) < 0) {
             l.setRemise(remiseGros);
@@ -171,20 +200,23 @@ public class CommandeLigneService {
         l.setTotalHt(ligneHt);
     }
 
-    // DISPONIBLE, PARTIELLE ou INDISPONIBLE selon le stock
-    private String etatStock(Connection conn, CommandeLigne l) {
-        if (l.getProduitId() == null) return "DISPONIBLE";            // service : pas de stock
-        Produit p = produitRepo.findById(conn, l.getProduitId()).orElse(null);
-        if (p == null || !Boolean.TRUE.equals(p.getGereEnStock())) return "DISPONIBLE";
-
-        int reste = l.getQuantiteCommandee() - (l.getQuantiteLivree() == null ? 0 : l.getQuantiteLivree());
-        int stock = p.getQuantiteStock() == null ? 0 : p.getQuantiteStock();
-        if (stock >= reste) return "DISPONIBLE";
-        if (stock > 0) return "PARTIELLE";
-        return "INDISPONIBLE";
+    private String etatStockSql(Connection conn, CommandeLigne l) throws SQLException {
+        if (l.getProduitId() == null) return "DISPONIBLE";
+        String sql = "SELECT gere_en_stock, quantite_stock FROM produit WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, l.getProduitId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next() || !rs.getBoolean("gere_en_stock")) return "DISPONIBLE";
+                int stock = rs.getInt("quantite_stock");
+                int reste = l.getQuantiteCommandee() - (l.getQuantiteLivree() == null ? 0 : l.getQuantiteLivree());
+                if (stock >= reste) return "DISPONIBLE";
+                if (stock > 0) return "PARTIELLE";
+                return "INDISPONIBLE";
+            }
+        }
     }
 
-    private void recalculer(Connection conn, Commande c, List<CommandeLigne> lignes) {
+    private void recalculer(Connection conn, Commande c, List<CommandeLigne> lignes) throws SQLException {
         BigDecimal ht = BigDecimal.ZERO;
         BigDecimal tva = BigDecimal.ZERO;
         for (CommandeLigne l : lignes) {

@@ -25,6 +25,8 @@ import com.pme.controller.UtilisateurController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
 import com.pme.repository.AuditLogRepository;
+import com.pme.repository.BonLivraisonLigneRepository;
+import com.pme.repository.BonLivraisonRepository;
 import com.pme.repository.ClientRepository;
 import com.pme.repository.CommandeLigneRepository;
 import com.pme.repository.CommandeRepository;
@@ -39,6 +41,7 @@ import com.pme.repository.LitigeRepository;
 import com.pme.repository.MouvementStockRepository;
 import com.pme.repository.PaiementFactureRepository;
 import com.pme.repository.PaiementRepository;
+import com.pme.repository.PrestationRepository;
 import com.pme.repository.ProduitRepository;
 import com.pme.repository.UtilisateurRepository;
 import com.pme.security.AccessManager;
@@ -113,6 +116,9 @@ public class Main {
         DevisRepository devisRepository = new DevisRepository(ds);
         CommandeRepository commandeRepository = new CommandeRepository(ds);
         CommandeLigneRepository commandeLigneRepository = new CommandeLigneRepository(ds);
+        BonLivraisonRepository bonLivraisonRepository = new BonLivraisonRepository(ds);
+        BonLivraisonLigneRepository bonLivraisonLigneRepository = new BonLivraisonLigneRepository(ds);
+        PrestationRepository prestationRepository = new PrestationRepository(ds);
         FactureRepository factureRepository = new FactureRepository(ds);
         FactureLigneRepository factureLigneRepository = new FactureLigneRepository(ds);
         EmailClientRepository emailClientRepository = new EmailClientRepository(ds);
@@ -142,9 +148,10 @@ public class Main {
         DevisPdfService devisPdfService = new DevisPdfService();
         DevisEnvoiService devisEnvoiService = new DevisEnvoiService(
                 devisService, devisPdfService, mailService, emailClientRepository, auditService);
-        CommandeService commandeService = new CommandeService(commandeRepository, clientRepository, devisService, ds, auditService);
+        CommandeService commandeService = new CommandeService(
+                commandeRepository, devisService, ds, auditService);
         CommandeLigneService commandeLigneService = new CommandeLigneService(
-                commandeRepository, commandeLigneRepository, produitRepository, ds, auditService);
+                commandeRepository, commandeLigneRepository, ds, auditService);
         FactureService factureService = new FactureService(
                 factureRepository, factureLigneRepository, commandeRepository, commandeLigneRepository, ds, auditService);
         FactureLigneService factureLigneService = new FactureLigneService(
@@ -153,7 +160,8 @@ public class Main {
         FactureEnvoiService factureEnvoiService = new FactureEnvoiService(
                 factureService, facturePdfService, mailService, emailClientRepository, auditService);
         LivraisonService livraisonService = new LivraisonService(
-                ds, commandeRepository, clientRepository, stockService, auditService);
+                ds, commandeRepository, bonLivraisonRepository, bonLivraisonLigneRepository,
+                prestationRepository, stockService, auditService);
         LitigeService litigeService = new LitigeService(
                 litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
         PaiementService paiementService = new PaiementService(
