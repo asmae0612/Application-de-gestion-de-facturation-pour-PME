@@ -103,6 +103,22 @@ public class ProduitRepository {
         return findById(conn, p.getId()).orElse(p);
     }
 
+    public boolean estCommande(int produitId) {
+        String sql = "SELECT EXISTS (SELECT 1 FROM commande_ligne WHERE produit_id = ?)";
+        try (Connection conn = ds.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, produitId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        } catch (SQLException e) {
+            if ("42P01".equals(e.getSQLState())) {
+                throw new AppException(500, "Table commande_ligne introuvable : " + e.getMessage());
+            }
+            throw new AppException(500, "Erreur SQL verification commandes produit : " + e.getMessage());
+        }
+    }
+
     public boolean deleteById(int id) {
         String sql = "DELETE FROM produit WHERE id = ?";
         try (Connection conn = ds.getConnection();
@@ -110,7 +126,10 @@ public class ProduitRepository {
             ps.setInt(1, id);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new AppException(409, "Impossible de supprimer ce produit (utilisé ailleurs)");
+            if ("23503".equals(e.getSQLState())) {
+                throw new AppException(409, "Impossible de supprimer ce produit (utilisé dans une commande ou autre document)");
+            }
+            throw new AppException(500, "Erreur SQL suppression produit");
         }
     }
 
