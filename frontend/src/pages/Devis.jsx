@@ -36,6 +36,10 @@ export default function Devis() {
   const [editProduitId, setEditProduitId] = useState("");
   const [editQuantite, setEditQuantite] = useState(1);
 
+  // Versions
+  const [devisVersions, setDevisVersions] = useState(null);
+  const [commentaireVersion, setCommentaireVersion] = useState("");
+
   // Devis déjà transformés en commande (clé: id devis -> numéro commande)
   const [transformes, setTransformes] = useState({});
 
@@ -45,10 +49,23 @@ export default function Devis() {
   const devisQ = useQuery({ queryKey: ["devis"], queryFn: () => api("/api/devis") });
   const clientsQ = useQuery({ queryKey: ["clients"], queryFn: () => api("/api/clients") });
   const produitsQ = useQuery({ queryKey: ["produits"], queryFn: () => api("/api/produits") });
+  const commandesQ = useQuery({
+    queryKey: ["commandes"],
+    queryFn: () => api("/api/commandes"),
+  });
+
+  const versionsQ = useQuery({
+    queryKey: ["devis-versions", devisVersions?.id],
+    queryFn: () => api(`/api/devis/${devisVersions.id}/versions`),
+    enabled: Boolean(devisVersions?.id),
+  });
 
   function rafraichir() {
     queryClient.invalidateQueries({ queryKey: ["devis"] });
     queryClient.invalidateQueries({ queryKey: ["commandes"] });
+    if (devisVersions?.id) {
+      queryClient.invalidateQueries({ queryKey: ["devis-versions", devisVersions.id] });
+    }
   }
 
   const creer = useMutation({
@@ -69,7 +86,10 @@ export default function Devis() {
       setMessage("Devis créé");
       rafraichir();
     },
-    onError: (e) => setErreur(e.message),
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+    },
   });
 
   const modifier = useMutation({
@@ -88,7 +108,28 @@ export default function Devis() {
       setMessage(`Devis ${res?.numero ?? ""} mis à jour`);
       rafraichir();
     },
-    onError: (e) => setErreur(e.message),
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+    },
+  });
+
+  const creerVersion = useMutation({
+    mutationFn: () =>
+      api(`/api/devis/${devisVersions.id}/versions`, {
+        method: "POST",
+        body: { commentaire: commentaireVersion.trim() || null },
+      }),
+    onSuccess: (v) => {
+      setCommentaireVersion("");
+      setErreur("");
+      setMessage(`Version v${v?.numeroVersion ?? ""} enregistrée`);
+      rafraichir();
+    },
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+    },
   });
 
   const envoyer = useMutation({
@@ -102,7 +143,10 @@ export default function Devis() {
       );
       rafraichir();
     },
-    onError: (e) => setErreur(e.message),
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+    },
   });
 
   const changerEtat = useMutation({
@@ -113,7 +157,10 @@ export default function Devis() {
       setMessage(`Devis mis à jour : ${etat}`);
       rafraichir();
     },
-    onError: (e) => setErreur(e.message),
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+    },
   });
 
   const transformer = useMutation({
@@ -123,11 +170,21 @@ export default function Devis() {
         ...prev,
         [id]: c?.numero ?? "Commandé",
       }));
+      if (c) {
+        queryClient.setQueryData(["commandes"], (old) => {
+          const list = Array.isArray(old) ? old : [];
+          const exists = list.some((item) => item.id === c.id);
+          return exists ? list : [...list, c];
+        });
+      }
       setErreur("");
       setMessage(`Commande ${c?.numero ?? ""} créée`);
       rafraichir();
     },
-    onError: (e) => setErreur(e.message),
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+    },
   });
 
   function ajouterLigne() {
@@ -140,6 +197,7 @@ export default function Devis() {
 
   async function ouvrirEdition(d) {
     setErreur("");
+    setDevisVersions(null);
     try {
       const detail = await api(`/api/devis/${d.id}`);
       const lignesInit = Array.isArray(detail.lignes)
@@ -168,6 +226,13 @@ export default function Devis() {
     }
   }
 
+  function ouvrirVersions(d) {
+    setEdition(null);
+    setDevisVersions(d);
+    setCommentaireVersion("");
+    setErreur("");
+  }
+
   function ajouterLigneEdition() {
     const qte = Math.max(1, Number(editQuantite) || 1);
     if (!editProduitId || !edition) return;
@@ -185,6 +250,15 @@ export default function Devis() {
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const nomProduit = (id) => produitsQ.data?.find((p) => p.id === id)?.nom ?? id;
 
+  const commandesParDevis = {};
+  for (const cmd of commandesQ.data ?? []) {
+    const devId =
+      cmd.devisId ?? cmd.devis_id ?? cmd.sourceDevisId ?? cmd.source_devis_id;
+    if (devId != null) {
+      commandesParDevis[Number(devId)] = cmd;
+    }
+  }
+
   const rows = devisQ.data.map((d) => {
     const badge = ETAT_BADGES[d.etat] ?? {
       bg: "#f3f4f6",
@@ -192,17 +266,22 @@ export default function Devis() {
       label: d.etat,
     };
 
+    const cmdLiee = commandesParDevis[d.id];
+
     const estCommande =
       Boolean(transformes[d.id]) ||
+      Boolean(cmdLiee) ||
       Boolean(d.commandeId) ||
       Boolean(d.transformeEnCommande) ||
       d.etat === "COMMANDE";
 
-    const refCommande = transformes[d.id] || d.numeroCommande || null;
+    const refCommande =
+      transformes[d.id] || cmdLiee?.numero || d.numeroCommande || null;
 
     return {
       ...d,
       client: nomClient(d.clientId),
+      version: `v${d.versionCourante ?? 1}`,
       etat: (
         <span
           style={{
@@ -212,6 +291,7 @@ export default function Devis() {
             fontWeight: 600,
             background: badge.bg,
             color: badge.color,
+            whiteSpace: "nowrap",
           }}
         >
           {badge.label}
@@ -221,8 +301,20 @@ export default function Devis() {
       totalTtc: formatDH(d.totalTtc),
       actions: (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            onClick={() => ouvrirVersions(d)}
+            style={{ whiteSpace: "nowrap" }}
+          >
+            Versions
+          </button>
+
           {d.etat !== "ACCEPTE" && d.etat !== "REFUSE" && !estCommande && (
-            <button onClick={() => ouvrirEdition(d)} disabled={modifier.isPending}>
+            <button
+              onClick={() => ouvrirEdition(d)}
+              disabled={modifier.isPending}
+              style={{ whiteSpace: "nowrap" }}
+            >
               Modifier
             </button>
           )}
@@ -231,6 +323,7 @@ export default function Devis() {
             <button
               onClick={() => envoyer.mutate(d.id)}
               disabled={envoyer.isPending}
+              style={{ whiteSpace: "nowrap" }}
             >
               {d.etat === "ENVOYE" ? "Renvoyer e-mail" : "Envoyer e-mail"}
             </button>
@@ -240,6 +333,7 @@ export default function Devis() {
             <button
               onClick={() => changerEtat.mutate({ id: d.id, etat: "ACCEPTE" })}
               disabled={changerEtat.isPending}
+              style={{ whiteSpace: "nowrap" }}
             >
               Accepter
             </button>
@@ -249,6 +343,7 @@ export default function Devis() {
             <button
               onClick={() => changerEtat.mutate({ id: d.id, etat: "REFUSE" })}
               disabled={changerEtat.isPending}
+              style={{ whiteSpace: "nowrap" }}
             >
               Refuser
             </button>
@@ -258,6 +353,7 @@ export default function Devis() {
             <button
               onClick={() => transformer.mutate(d.id)}
               disabled={transformer.isPending}
+              style={{ whiteSpace: "nowrap" }}
             >
               Transformer en commande
             </button>
@@ -272,6 +368,7 @@ export default function Devis() {
                 fontWeight: 600,
                 background: "#fef3c7",
                 color: "#92400e",
+                whiteSpace: "nowrap",
               }}
             >
               Commandé{refCommande ? ` (${refCommande})` : ""}
@@ -353,6 +450,7 @@ export default function Devis() {
         colonnes={[
           { cle: "numero", titre: "Numéro" },
           { cle: "client", titre: "Client" },
+          { cle: "version", titre: "Version" },
           { cle: "dateValidite", titre: "Valide jusqu'au" },
           { cle: "etat", titre: "État" },
           { cle: "totalHt", titre: "Total HT" },
@@ -361,6 +459,57 @@ export default function Devis() {
         ]}
         lignes={rows}
       />
+
+      {devisVersions && (
+        <div
+          style={{
+            marginTop: 20,
+            padding: 16,
+            border: "1px solid #cbd5e1",
+            borderRadius: 8,
+            background: "#f8fafc",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h3 style={{ margin: 0 }}>Versions — {devisVersions.numero}</h3>
+            <button type="button" onClick={() => setDevisVersions(null)}>Fermer</button>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+            <input
+              type="text"
+              placeholder="Motif / commentaire du snapshot (optionnel)"
+              value={commentaireVersion}
+              onChange={(e) => setCommentaireVersion(e.target.value)}
+              style={{ minWidth: 280 }}
+            />
+            <button
+              type="button"
+              onClick={() => creerVersion.mutate()}
+              disabled={creerVersion.isPending}
+            >
+              {creerVersion.isPending ? "Enregistrement..." : "Enregistrer une version"}
+            </button>
+          </div>
+
+          {versionsQ.isLoading ? (
+            <p style={{ marginTop: 12 }}>Chargement des versions...</p>
+          ) : versionsQ.error ? (
+            <p style={{ color: "red", marginTop: 12 }}>{versionsQ.error.message}</p>
+          ) : (
+            <ul style={{ marginTop: 12 }}>
+              {(versionsQ.data ?? []).map((v) => (
+                <li key={v.id} style={{ marginBottom: 6 }}>
+                  <strong>v{v.numeroVersion}</strong> — {formatDH(v.totalTtc)}
+                  {v.motif ? ` — ${v.motif}` : ""}
+                  {v.createdAt ? ` (${String(v.createdAt).replace("T", " ").slice(0, 16)})` : ""}
+                </li>
+              ))}
+              {(versionsQ.data ?? []).length === 0 && <li>Aucune version enregistrée.</li>}
+            </ul>
+          )}
+        </div>
+      )}
 
       {edition && (
         <div

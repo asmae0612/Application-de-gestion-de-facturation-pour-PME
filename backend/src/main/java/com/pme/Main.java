@@ -15,6 +15,7 @@ import com.pme.controller.CommandeLigneController;
 import com.pme.controller.ContactClientController;
 import com.pme.controller.DevisController;
 import com.pme.controller.DevisEnvoiController;
+import com.pme.controller.DevisVersionController;
 import com.pme.controller.FactureController;
 import com.pme.controller.FactureEnvoiController;
 import com.pme.controller.FactureLigneController;
@@ -36,6 +37,7 @@ import com.pme.repository.CommandeLigneRepository;
 import com.pme.repository.CommandeRepository;
 import com.pme.repository.ContactClientRepository;
 import com.pme.repository.DevisRepository;
+import com.pme.repository.DevisVersionRepository;
 import com.pme.repository.EmailClientRepository;
 import com.pme.repository.FactureLigneRepository;
 import com.pme.repository.FactureRepository;
@@ -61,6 +63,7 @@ import com.pme.service.ContactClientService;
 import com.pme.service.DevisEnvoiService;
 import com.pme.service.DevisPdfService;
 import com.pme.service.DevisService;
+import com.pme.service.DevisVersionService;
 import com.pme.service.FactureEnvoiService;
 import com.pme.service.FactureLigneService;
 import com.pme.service.FacturePdfService;
@@ -122,6 +125,7 @@ public class Main {
         CategorieRepository categorieRepository = new CategorieRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
         DevisRepository devisRepository = new DevisRepository(ds);
+        DevisVersionRepository devisVersionRepository = new DevisVersionRepository(ds);
         CommandeRepository commandeRepository = new CommandeRepository(ds);
         CommandeLigneRepository commandeLigneRepository = new CommandeLigneRepository(ds);
         BonLivraisonRepository bonLivraisonRepository = new BonLivraisonRepository(ds);
@@ -157,6 +161,8 @@ public class Main {
         DevisPdfService devisPdfService = new DevisPdfService();
         DevisEnvoiService devisEnvoiService = new DevisEnvoiService(
                 devisService, devisPdfService, mailService, emailClientRepository, auditService);
+        DevisVersionService devisVersionService = new DevisVersionService(
+                devisVersionRepository, devisRepository, ds, auditService);
 
         CommandeService commandeService = new CommandeService(
                 commandeRepository, devisService, ds, auditService);
@@ -189,6 +195,7 @@ public class Main {
         new StockController(stockService).register(app);
         new DevisController(devisService).register(app);
         new DevisEnvoiController(devisEnvoiService).register(app);
+        new DevisVersionController(devisVersionService).register(app);
         new CommandeController(commandeService).register(app);
         new CommandeLigneController(commandeLigneService).register(app);
         new FactureController(factureService).register(app);
