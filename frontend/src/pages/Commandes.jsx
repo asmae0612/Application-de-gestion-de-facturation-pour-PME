@@ -18,7 +18,9 @@ function formaterAdresse(a) {
 export default function Commandes() {
   const queryClient = useQueryClient();
   const [clientId, setClientId] = useState("");
+  const [typeLigne, setTypeLigne] = useState("PRODUIT");
   const [produitId, setProduitId] = useState("");
+  const [serviceId, setServiceId] = useState("");
   const [quantite, setQuantite] = useState(1);
   const [lignes, setLignes] = useState([]);
   const [detailId, setDetailId] = useState(null);
@@ -31,6 +33,7 @@ export default function Commandes() {
   const commandesQ = useQuery({ queryKey: ["commandes"], queryFn: () => api("/api/commandes") });
   const clientsQ = useQuery({ queryKey: ["clients"], queryFn: () => api("/api/clients") });
   const produitsQ = useQuery({ queryKey: ["produits"], queryFn: () => api("/api/produits") });
+  const servicesQ = useQuery({ queryKey: ["services"], queryFn: () => api("/api/services") });
   const detailQ = useQuery({
     queryKey: ["commande", detailId],
     queryFn: () => api(`/api/commandes/${detailId}`),
@@ -65,7 +68,7 @@ export default function Commandes() {
   }, [livraisonId, adressesQ.data, clientLivraisonId, clientsQ.data]);
 
   function rafraichir() {
-    ["commandes", "commande", "bons", "produits"].forEach((k) =>
+    ["commandes", "commande", "bons", "produits", "services"].forEach((k) =>
       queryClient.invalidateQueries({ queryKey: [k] })
     );
   }
@@ -73,7 +76,13 @@ export default function Commandes() {
   const creer = useMutation({
     mutationFn: () =>
       api("/api/commandes", { method: "POST", body: { clientId: Number(clientId), lignes } }),
-    onSuccess: () => { setLignes([]); setClientId(""); setErreur(""); setMessage(""); rafraichir(); },
+    onSuccess: () => {
+      setLignes([]);
+      setClientId("");
+      setErreur("");
+      setMessage("");
+      rafraichir();
+    },
     onError: (e) => { setMessage(""); setErreur(e.message); },
   });
 
@@ -109,9 +118,17 @@ export default function Commandes() {
   });
 
   function ajouterLigne() {
-    if (!produitId || quantite < 1) return;
-    setLignes([...lignes, { produitId: Number(produitId), quantiteCommandee: Number(quantite) }]);
-    setProduitId("");
+    if (quantite < 1) return;
+
+    if (typeLigne === "PRODUIT") {
+      if (!produitId) return;
+      setLignes([...lignes, { produitId: Number(produitId), quantiteCommandee: Number(quantite) }]);
+      setProduitId("");
+    } else {
+      if (!serviceId) return;
+      setLignes([...lignes, { serviceId: Number(serviceId), quantiteCommandee: Number(quantite) }]);
+      setServiceId("");
+    }
     setQuantite(1);
   }
 
@@ -120,6 +137,7 @@ export default function Commandes() {
 
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const nomProduit = (id) => produitsQ.data?.find((p) => p.id === id)?.nom ?? id;
+  const nomService = (id) => servicesQ.data?.find((s) => s.id === id)?.designation ?? id;
 
   const rows = commandesQ.data.map((c) => ({
     ...c,
@@ -163,23 +181,56 @@ export default function Commandes() {
             <option key={c.id} value={c.id}>{c.code} - {c.nom}</option>
           ))}
         </select>{" "}
-        <select value={produitId} onChange={(e) => setProduitId(e.target.value)}>
-          <option value="">-- Produit --</option>
-          {produitsQ.data?.filter((p) => p.actif).map((p) => (
-            <option key={p.id} value={p.id}>{p.code} - {p.nom} (stock {p.quantiteStock})</option>
-          ))}
+
+        <select
+          value={typeLigne}
+          onChange={(e) => {
+            setTypeLigne(e.target.value);
+            setProduitId("");
+            setServiceId("");
+          }}
+        >
+          <option value="PRODUIT">Produit</option>
+          <option value="SERVICE">Service</option>
         </select>{" "}
-        <input type="number" min="1" value={quantite}
-               onChange={(e) => setQuantite(e.target.value)} style={{ width: 70 }} />{" "}
+
+        {typeLigne === "PRODUIT" ? (
+          <select value={produitId} onChange={(e) => setProduitId(e.target.value)}>
+            <option value="">-- Produit --</option>
+            {produitsQ.data?.filter((p) => p.actif).map((p) => (
+              <option key={p.id} value={p.id}>{p.code} - {p.nom} (stock {p.quantiteStock})</option>
+            ))}
+          </select>
+        ) : (
+          <select value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+            <option value="">-- Service --</option>
+            {servicesQ.data?.filter((s) => s.actif).map((s) => (
+              <option key={s.id} value={s.id}>{s.code} - {s.designation} ({s.tarif} DH)</option>
+            ))}
+          </select>
+        )}{" "}
+
+        <input
+          type="number"
+          min="1"
+          value={quantite}
+          onChange={(e) => setQuantite(e.target.value)}
+          style={{ width: 70 }}
+        />{" "}
         <button onClick={ajouterLigne}>Ajouter la ligne</button>
+
         <ul>
           {lignes.map((l, i) => (
             <li key={i}>
-              {nomProduit(l.produitId)} x {l.quantiteCommandee}{" "}
+              {l.produitId
+                ? `[Produit] ${nomProduit(l.produitId)}`
+                : `[Service] ${nomService(l.serviceId)}`}{" "}
+              x {l.quantiteCommandee}{" "}
               <button onClick={() => setLignes(lignes.filter((_, j) => j !== i))}>Retirer</button>
             </li>
           ))}
         </ul>
+
         <button onClick={() => creer.mutate()} disabled={!clientId || lignes.length === 0}>
           Créer la commande
         </button>
@@ -206,20 +257,23 @@ export default function Commandes() {
           <table border="1" cellPadding="6">
             <thead>
               <tr>
-                <th>Produit</th><th>Commandé</th><th>Livré</th>
-                <th>Prix</th><th>Remise %</th><th>Total HT</th><th>Stock</th>
+                <th>Type</th><th>Désignation</th><th>Commandé</th><th>Livré</th>
+                <th>Prix</th><th>Remise %</th><th>Total HT</th><th>Stock / État</th>
               </tr>
             </thead>
             <tbody>
               {detailQ.data.lignes.map((l) => (
                 <tr key={l.id}>
+                  <td>{l.serviceId ? "Service" : "Produit"}</td>
                   <td>{l.designation}</td>
                   <td>{l.quantiteCommandee}</td>
-                  <td>{l.quantiteLivree}</td>
+                  <td>{l.serviceId ? "—" : l.quantiteLivree}</td>
                   <td>{l.prixUnitaire}</td>
                   <td>{l.remise}</td>
                   <td>{l.totalHt}</td>
-                  <td style={{ color: couleurEtat[l.etat], fontWeight: "bold" }}>{l.etat}</td>
+                  <td style={{ color: l.serviceId ? "inherit" : couleurEtat[l.etat], fontWeight: "bold" }}>
+                    {l.serviceId ? "Service" : l.etat}
+                  </td>
                 </tr>
               ))}
             </tbody>

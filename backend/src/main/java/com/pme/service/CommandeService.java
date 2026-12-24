@@ -215,6 +215,19 @@ public class CommandeService {
                     if (l.getTauxTva() == null) l.setTauxTva(rs.getBigDecimal("taux_tva"));
                 }
             }
+        } else if (l.getServiceId() != null) {
+            String sql = "SELECT designation, tarif, taux_tva, actif FROM service WHERE id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, l.getServiceId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) throw new AppException(404, "Service introuvable : " + l.getServiceId());
+                    if (!rs.getBoolean("actif"))
+                        throw new AppException(400, "Service désactivé : " + l.getServiceId());
+                    if (l.getDesignation() == null || l.getDesignation().isBlank()) l.setDesignation(rs.getString("designation"));
+                    if (l.getPrixUnitaire() == null) l.setPrixUnitaire(rs.getBigDecimal("tarif"));
+                    if (l.getTauxTva() == null) l.setTauxTva(rs.getBigDecimal("taux_tva"));
+                }
+            }
         }
 
         if (l.getDesignation() == null || l.getDesignation().isBlank()) throw new AppException(400, "designation obligatoire");

@@ -23,6 +23,7 @@ import com.pme.controller.LitigeController;
 import com.pme.controller.LivraisonController;
 import com.pme.controller.PaiementController;
 import com.pme.controller.ProduitController;
+import com.pme.controller.ServiceController;
 import com.pme.controller.StockController;
 import com.pme.controller.UtilisateurController;
 import com.pme.exception.AppException;
@@ -49,6 +50,7 @@ import com.pme.repository.PaiementFactureRepository;
 import com.pme.repository.PaiementRepository;
 import com.pme.repository.PrestationRepository;
 import com.pme.repository.ProduitRepository;
+import com.pme.repository.ServiceRepository;
 import com.pme.repository.UtilisateurRepository;
 import com.pme.security.AccessManager;
 import com.pme.security.JwtUtil;
@@ -73,6 +75,7 @@ import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
 import com.pme.service.PaiementService;
 import com.pme.service.ProduitService;
+import com.pme.service.ServiceService;
 import com.pme.service.StockService;
 import com.pme.service.UtilisateurService;
 import io.javalin.Javalin;
@@ -124,6 +127,7 @@ public class Main {
         ContactClientRepository contactClientRepository = new ContactClientRepository(ds);
         CategorieRepository categorieRepository = new CategorieRepository(ds);
         ProduitRepository produitRepository = new ProduitRepository(ds);
+        ServiceRepository serviceRepository = new ServiceRepository(ds);
         DevisRepository devisRepository = new DevisRepository(ds);
         DevisVersionRepository devisVersionRepository = new DevisVersionRepository(ds);
         CommandeRepository commandeRepository = new CommandeRepository(ds);
@@ -154,6 +158,7 @@ public class Main {
                 contactClientRepository, clientRepository, ds, auditService);
         CategorieService categorieService = new CategorieService(categorieRepository, auditService);
         ProduitService produitService = new ProduitService(produitRepository, ds, auditService);
+        ServiceService serviceService = new ServiceService(serviceRepository, ds, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
 
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
@@ -192,6 +197,7 @@ public class Main {
         new ContactClientController(contactClientService).register(app);
         new CategorieController(categorieService).register(app);
         new ProduitController(produitService).register(app);
+        new ServiceController(serviceService).register(app);
         new StockController(stockService).register(app);
         new DevisController(devisService).register(app);
         new DevisEnvoiController(devisEnvoiService).register(app);

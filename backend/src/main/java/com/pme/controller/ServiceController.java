@@ -3,59 +3,48 @@ package com.pme.controller;
 import com.pme.domain.Service;
 import com.pme.service.ServiceService;
 import io.javalin.Javalin;
-import io.javalin.http.Context;
 
 public class ServiceController {
 
-    private final ServiceService service;
+    private final ServiceService serviceService;
 
-    public ServiceController(ServiceService service) {
-        this.service = service;
+    public ServiceController(ServiceService serviceService) {
+        this.serviceService = serviceService;
     }
 
     public void register(Javalin app) {
-        app.get("/api/services", this::getAll);
-        app.get("/api/services/{id}", this::getById);
-        app.get("/api/services/categorie/{categorieId}", this::getByCategorie);
-        app.post("/api/services", this::create);
-        app.put("/api/services/{id}", this::update);
-        app.delete("/api/services/{id}", this::delete);
-    }
+        app.get("/api/services", ctx -> ctx.json(serviceService.findAll()));
 
-    private void getAll(Context ctx) {
-        boolean actifsSeulement = Boolean.parseBoolean(
-                ctx.queryParamAsClass("actives", String.class).getOrDefault("false")
-        );
-        ctx.json(service.findAll(actifsSeulement));
-    }
+        app.get("/api/services/{id}", ctx -> {
+            int id = Integer.parseInt(ctx.pathParam("id"));
+            ctx.json(serviceService.findById(id));
+        });
 
-    private void getById(Context ctx) {
-        int id = Integer.parseInt(ctx.pathParam("id"));
-        ctx.json(service.findById(id));
-    }
+        app.post("/api/services", ctx -> {
+            Service body = ctx.bodyAsClass(Service.class);
+            Integer userId = ctx.attribute("userId");
+            ctx.status(201).json(serviceService.create(body, userId));
+        });
 
-    private void getByCategorie(Context ctx) {
-        int categorieId = Integer.parseInt(ctx.pathParam("categorieId"));
-        ctx.json(service.findByCategorie(categorieId));
-    }
+        app.put("/api/services/{id}", ctx -> {
+            int id = Integer.parseInt(ctx.pathParam("id"));
+            Service body = ctx.bodyAsClass(Service.class);
+            Integer userId = ctx.attribute("userId");
+            ctx.json(serviceService.update(id, body, userId));
+        });
 
-    private void create(Context ctx) {
-        Service body = ctx.bodyAsClass(Service.class);
-        Integer userId = ctx.attribute("userId");
-        ctx.status(201).json(service.create(body, userId));
-    }
+        app.patch("/api/services/{id}/deactivate", ctx -> {
+            int id = Integer.parseInt(ctx.pathParam("id"));
+            Integer userId = ctx.attribute("userId");
+            serviceService.deactivate(id, userId);
+            ctx.status(204);
+        });
 
-    private void update(Context ctx) {
-        int id = Integer.parseInt(ctx.pathParam("id"));
-        Service body = ctx.bodyAsClass(Service.class);
-        Integer userId = ctx.attribute("userId");
-        ctx.json(service.update(id, body, userId));
-    }
-
-    private void delete(Context ctx) {
-        int id = Integer.parseInt(ctx.pathParam("id"));
-        Integer userId = ctx.attribute("userId");
-        service.delete(id, userId);
-        ctx.status(204);
+        app.delete("/api/services/{id}", ctx -> {
+            int id = Integer.parseInt(ctx.pathParam("id"));
+            Integer userId = ctx.attribute("userId");
+            serviceService.delete(id, userId);
+            ctx.status(204);
+        });
     }
 }
