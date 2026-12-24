@@ -4,6 +4,7 @@ import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Clients from "./pages/Clients";
+import Fournisseurs from "./pages/Fournisseurs";
 import Produits from "./pages/Produits";
 import Services from "./pages/Services";
 import Categories from "./pages/Categories";
@@ -44,6 +45,7 @@ export default function App() {
             }
           >
             <Route path="/clients" element={<AvecRole module="clients"><Clients /></AvecRole>} />
+            <Route path="/fournisseurs" element={<AvecRole module="fournisseurs"><Fournisseurs /></AvecRole>} />
             <Route path="/" element={<Dashboard />} />
             <Route path="/produits" element={<AvecRole module="produits"><Produits /></AvecRole>} />
             <Route
