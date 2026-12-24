@@ -8,10 +8,13 @@ import com.pme.domain.Paiement;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -55,10 +58,14 @@ public class ClientRepository {
     public Client insert(Connection c, Client cl) throws SQLException {
         String sql = """
             INSERT INTO client (code, type, nom, prenom, email, telephone, adresse, ville, pays, ice,
-                                delai_paiement, remise, plafond_encours, actif, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                delai_paiement, remise, plafond_encours, actif, created_at, updated_at, grille_tarifaire_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING id
             """;
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime createdAt = cl.getCreatedAt() != null ? cl.getCreatedAt() : now;
+        LocalDateTime updatedAt = cl.getUpdatedAt() != null ? cl.getUpdatedAt() : createdAt;
+
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, cl.getCode());
             ps.setString(2, cl.getType());
@@ -70,22 +77,31 @@ public class ClientRepository {
             ps.setString(8, cl.getVille());
             ps.setString(9, cl.getPays());
             ps.setString(10, cl.getIce());
-            ps.setInt(11, cl.getDelaiPaiement());
+            ps.setInt(11, cl.getDelaiPaiement() != null ? cl.getDelaiPaiement() : 30);
             ps.setBigDecimal(12, cl.getRemise());
             ps.setBigDecimal(13, cl.getPlafondEncours());
             ps.setBoolean(14, Boolean.TRUE.equals(cl.getActif()));
-            ps.setTimestamp(15, Timestamp.valueOf(cl.getCreatedAt()));
+            ps.setTimestamp(15, Timestamp.valueOf(createdAt));
+            ps.setTimestamp(16, Timestamp.valueOf(updatedAt));
+            if (cl.getGrilleTarifaireId() != null) {
+                ps.setInt(17, cl.getGrilleTarifaireId());
+            } else {
+                ps.setNull(17, Types.INTEGER);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     cl.setId(rs.getInt("id"));
                 }
             }
+            cl.setCreatedAt(createdAt);
+            cl.setUpdatedAt(updatedAt);
             return cl;
         }
     }
 
     public void updateCode(Connection c, int id, String code) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE client SET code = ? WHERE id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE client SET code = ?, updated_at = NOW() WHERE id = ?")) {
             ps.setString(1, code);
             ps.setInt(2, id);
             ps.executeUpdate();
@@ -96,7 +112,7 @@ public class ClientRepository {
         String sql = """
             UPDATE client SET type = ?, nom = ?, prenom = ?, email = ?, telephone = ?,
                   adresse = ?, ville = ?, pays = ?, ice = ?, delai_paiement = ?,
-                  remise = ?, plafond_encours = ?, actif = ?
+                  remise = ?, plafond_encours = ?, actif = ?, updated_at = NOW(), grille_tarifaire_id = ?
             WHERE id = ?
             """;
         try (Connection c = ds.getConnection();
@@ -110,11 +126,16 @@ public class ClientRepository {
             ps.setString(7, cl.getVille());
             ps.setString(8, cl.getPays());
             ps.setString(9, cl.getIce());
-            ps.setInt(10, cl.getDelaiPaiement());
+            ps.setInt(10, cl.getDelaiPaiement() != null ? cl.getDelaiPaiement() : 30);
             ps.setBigDecimal(11, cl.getRemise());
             ps.setBigDecimal(12, cl.getPlafondEncours());
             ps.setBoolean(13, Boolean.TRUE.equals(cl.getActif()));
-            ps.setInt(14, cl.getId());
+            if (cl.getGrilleTarifaireId() != null) {
+                ps.setInt(14, cl.getGrilleTarifaireId());
+            } else {
+                ps.setNull(14, Types.INTEGER);
+            }
+            ps.setInt(15, cl.getId());
             ps.executeUpdate();
             return cl;
         } catch (SQLException e) {
@@ -124,7 +145,8 @@ public class ClientRepository {
 
     public void deactivate(int id) {
         try (Connection c = ds.getConnection();
-             PreparedStatement ps = c.prepareStatement("UPDATE client SET actif = false WHERE id = ?")) {
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE client SET actif = false, updated_at = NOW() WHERE id = ?")) {
             ps.setInt(1, id);
             ps.executeUpdate();
         } catch (SQLException e) {
@@ -133,7 +155,7 @@ public class ClientRepository {
     }
 
     public List<Commande> findCommandesByClientId(int clientId) {
-        String sql = "SELECT * FROM commande WHERE client_id = ? ORDER BY id DESC";
+        String sql = "SELECT id, numero, client_id, etat, total_ttc FROM commande WHERE client_id = ? ORDER BY id DESC";
         List<Commande> list = new ArrayList<>();
         try (Connection c = ds.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
@@ -142,7 +164,10 @@ public class ClientRepository {
                 while (rs.next()) {
                     Commande cmd = new Commande();
                     cmd.setId(rs.getInt("id"));
+                    cmd.setNumero(rs.getString("numero"));
                     cmd.setClientId(rs.getInt("client_id"));
+                    cmd.setEtat(rs.getString("etat"));
+                    cmd.setTotalTtc(rs.getBigDecimal("total_ttc"));
                     list.add(cmd);
                 }
             }
@@ -162,7 +187,18 @@ public class ClientRepository {
                 while (rs.next()) {
                     Facture f = new Facture();
                     f.setId(rs.getInt("id"));
+                    f.setNumero(rs.getString("numero"));
                     f.setClientId(rs.getInt("client_id"));
+                    f.setCommandeId(rs.getObject("commande_id", Integer.class));
+                    Date dEmission = rs.getDate("date_emission");
+                    if (dEmission != null) f.setDateEmission(dEmission.toLocalDate());
+                    Date dEcheance = rs.getDate("date_echeance");
+                    if (dEcheance != null) f.setDateEcheance(dEcheance.toLocalDate());
+                    f.setStatut(rs.getString("statut"));
+                    if (rs.getBigDecimal("montant_ht") != null) f.setMontantHt(rs.getBigDecimal("montant_ht"));
+                    if (rs.getBigDecimal("montant_tva") != null) f.setMontantTva(rs.getBigDecimal("montant_tva"));
+                    if (rs.getBigDecimal("montant_ttc") != null) f.setMontantTtc(rs.getBigDecimal("montant_ttc"));
+                    if (rs.getBigDecimal("montant_paye") != null) f.setMontantPaye(rs.getBigDecimal("montant_paye"));
                     list.add(f);
                 }
             }
@@ -174,7 +210,7 @@ public class ClientRepository {
 
     public List<Paiement> findPaiementsByClientId(int clientId) {
         String sql = """
-            SELECT DISTINCT p.*
+            SELECT DISTINCT p.id, p.reference, p.client_id, p.date_paiement, p.mode_paiement, p.montant
             FROM paiement p
             JOIN paiement_facture pf ON pf.paiement_id = p.id
             JOIN facture f ON f.id = pf.facture_id
@@ -189,6 +225,12 @@ public class ClientRepository {
                 while (rs.next()) {
                     Paiement p = new Paiement();
                     p.setId(rs.getInt("id"));
+                    p.setReference(rs.getString("reference"));
+                    p.setClientId(rs.getObject("client_id", Integer.class));
+                    Date d = rs.getDate("date_paiement");
+                    if (d != null) p.setDatePaiement(d.toLocalDate());
+                    p.setModePaiement(rs.getString("mode_paiement"));
+                    p.setMontant(rs.getBigDecimal("montant"));
                     list.add(p);
                 }
             }
@@ -200,7 +242,7 @@ public class ClientRepository {
 
     public List<Litige> findLitigesByClientId(int clientId) {
         String sql = """
-            SELECT l.*
+            SELECT l.id, l.facture_id, l.motif, l.statut, l.created_at
             FROM litige l
             JOIN facture f ON f.id = l.facture_id
             WHERE f.client_id = ?
@@ -215,6 +257,10 @@ public class ClientRepository {
                     Litige l = new Litige();
                     l.setId(rs.getInt("id"));
                     l.setFactureId(rs.getInt("facture_id"));
+                    l.setMotif(rs.getString("motif"));
+                    l.setStatut(rs.getString("statut"));
+                    Timestamp ts = rs.getTimestamp("created_at");
+                    if (ts != null) l.setCreatedAt(ts.toLocalDateTime());
                     list.add(l);
                 }
             }
@@ -237,14 +283,19 @@ public class ClientRepository {
         cl.setVille(rs.getString("ville"));
         cl.setPays(rs.getString("pays"));
         cl.setIce(rs.getString("ice"));
-        cl.setDelaiPaiement(rs.getInt("delai_paiement"));
+        cl.setDelaiPaiement(rs.getObject("delai_paiement", Integer.class));
         cl.setRemise(rs.getBigDecimal("remise"));
         cl.setPlafondEncours(rs.getBigDecimal("plafond_encours"));
-        cl.setActif(rs.getBoolean("actif"));
-        Timestamp ts = rs.getTimestamp("created_at");
-        if (ts != null) {
-            cl.setCreatedAt(ts.toLocalDateTime());
+        cl.setActif(rs.getObject("actif", Boolean.class));
+        Timestamp tsCreated = rs.getTimestamp("created_at");
+        if (tsCreated != null) {
+            cl.setCreatedAt(tsCreated.toLocalDateTime());
         }
+        Timestamp tsUpdated = rs.getTimestamp("updated_at");
+        if (tsUpdated != null) {
+            cl.setUpdatedAt(tsUpdated.toLocalDateTime());
+        }
+        cl.setGrilleTarifaireId(rs.getObject("grille_tarifaire_id", Integer.class));
         return cl;
     }
 }
