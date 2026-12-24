@@ -173,9 +173,9 @@ public class Main {
         ContactClientService contactClientService = new ContactClientService(
                 contactClientRepository, clientRepository, ds, auditService);
         CategorieService categorieService = new CategorieService(categorieRepository, auditService);
-        ProduitService produitService = new ProduitService(produitRepository, ds, auditService);
-        ServiceService serviceService = new ServiceService(serviceRepository, ds, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
+        ProduitService produitService = new ProduitService(produitRepository, ds, auditService, stockService);
+        ServiceService serviceService = new ServiceService(serviceRepository, ds, auditService);
 
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
         MailService mailService = new MailService();

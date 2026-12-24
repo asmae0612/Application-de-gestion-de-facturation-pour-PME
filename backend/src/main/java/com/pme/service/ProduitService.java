@@ -1,5 +1,6 @@
 package com.pme.service;
 
+import com.pme.domain.MouvementStock;
 import com.pme.domain.Produit;
 import com.pme.exception.AppException;
 import com.pme.repository.ProduitRepository;
@@ -10,7 +11,9 @@ import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 public class ProduitService {
 
@@ -22,7 +25,11 @@ public class ProduitService {
     private final DataSource ds;
     private final AuditService auditService;
 
-    public ProduitService(ProduitRepository repo, DataSource ds, AuditService auditService) {
+    private final StockService stockService;
+
+    public ProduitService(ProduitRepository repo, DataSource ds, AuditService auditService,
+                          StockService stockService) {
+        this.stockService = stockService;
         this.repo = repo;
         this.ds = ds;
         this.auditService = auditService;
@@ -56,6 +63,10 @@ public class ProduitService {
         p.setUpdatedAt(now);
         p.setCode("T" + System.nanoTime());
 
+        // Le stock initial passe par un mouvement ENTREE : on insère le produit à 0
+        int stockInitial = Boolean.TRUE.equals(p.getGereEnStock()) ? p.getQuantiteStock() : 0;
+        if (stockInitial > 0) p.setQuantiteStock(0);
+
         Produit saved;
         try (Connection conn = ds.getConnection()) {
             conn.setAutoCommit(false);
@@ -64,6 +75,15 @@ public class ProduitService {
                 p.setCode(String.format("PRD-%03d", p.getId()));
                 p.setUpdatedAt(Instant.now());
                 saved = repo.save(conn, p);
+                if (stockInitial > 0) {
+                    MouvementStock entree = new MouvementStock();
+                    entree.setProduitId(saved.getId());
+                    entree.setNature("ENTREE");
+                    entree.setQuantite(stockInitial);
+                    entree.setCommentaire("Stock initial");
+                    stockService.enregistrer(conn, entree);
+                    saved = repo.findById(conn, saved.getId()).orElseThrow();
+                }
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
                 conn.rollback();
@@ -76,21 +96,29 @@ public class ProduitService {
             throw new AppException(500, "Erreur connexion SQL");
         }
 
-        auditService.log(userId, "CREATE", "PRODUIT", saved.getId(), "Creation produit " + saved.getCode());
+        auditService.log(userId, "CREATE", "PRODUIT", saved.getId(), "Creation produit " + saved.getCode()
+                + (stockInitial > 0 ? " | stock initial: " + stockInitial : ""));
         return saved;
     }
 
     public Produit update(int id, Produit data, Integer userId) {
-        if (data != null && data.getQuantiteStock() != null && data.getQuantiteStock() < 0) {
-            throw new AppException(400, "La quantité en stock ne peut pas être négative");
-        }
-
+        // La quantité en stock n'est pas modifiable ici : elle change uniquement par un mouvement
+        List<String> changements = new ArrayList<>();
         Produit saved;
         try (Connection conn = ds.getConnection()) {
             conn.setAutoCommit(false);
             try {
                 Produit p = repo.findById(conn, id)
                         .orElseThrow(() -> new AppException(404, "Produit introuvable : " + id));
+
+                String nom = p.getNom();
+                String description = p.getDescription();
+                Integer categorie = p.getCategorieId();
+                BigDecimal prix = p.getPrixVente();
+                BigDecimal tva = p.getTauxTva();
+                Boolean gereEnStock = p.getGereEnStock();
+                Integer seuil = p.getSeuilAlerte();
+                Boolean actif = p.getActif();
 
                 if (data.getNom() != null && !data.getNom().isBlank()) {
                     p.setNom(data.getNom());
@@ -100,10 +128,18 @@ public class ProduitService {
                 if (data.getPrixVente() != null) p.setPrixVente(data.getPrixVente());
                 if (data.getTauxTva() != null) p.setTauxTva(data.getTauxTva());
                 if (data.getGereEnStock() != null) p.setGereEnStock(data.getGereEnStock());
-                if (data.getQuantiteStock() != null) p.setQuantiteStock(data.getQuantiteStock());
                 if (data.getSeuilAlerte() != null) p.setSeuilAlerte(data.getSeuilAlerte());
                 if (data.getActif() != null) p.setActif(data.getActif());
                 p.setUpdatedAt(Instant.now());
+
+                noter(changements, "nom", nom, p.getNom());
+                noter(changements, "description", description, p.getDescription());
+                noter(changements, "categorie", categorie, p.getCategorieId());
+                noter(changements, "prix", prix, p.getPrixVente());
+                noter(changements, "tva", tva, p.getTauxTva());
+                noter(changements, "gereEnStock", gereEnStock, p.getGereEnStock());
+                noter(changements, "seuil", seuil, p.getSeuilAlerte());
+                noter(changements, "actif", actif, p.getActif());
 
                 saved = repo.save(conn, p);
                 conn.commit();
@@ -118,8 +154,17 @@ public class ProduitService {
             throw new AppException(500, "Erreur connexion SQL");
         }
 
-        auditService.log(userId, "UPDATE", "PRODUIT", saved.getId(), "Mise a jour produit " + saved.getCode());
+        auditService.log(userId, "UPDATE", "PRODUIT", saved.getId(), "Mise a jour produit " + saved.getCode()
+                + (changements.isEmpty() ? " | aucun changement" : " | " + String.join(", ", changements)));
         return saved;
+    }
+
+    // Ajoute "champ: ancien -> nouveau" si la valeur a changé
+    private static void noter(List<String> changements, String champ, Object ancien, Object nouveau) {
+        boolean identique = ancien instanceof BigDecimal a && nouveau instanceof BigDecimal n
+                ? a.compareTo(n) == 0
+                : Objects.equals(ancien, nouveau);
+        if (!identique) changements.add(champ + ": " + ancien + " -> " + nouveau);
     }
 
     public void deactivate(int id, Integer userId) {

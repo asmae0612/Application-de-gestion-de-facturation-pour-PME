@@ -91,7 +91,7 @@ public class ProduitRepository {
         } else {
             String sql = """
                     UPDATE produit SET code=?, nom=?, description=?, categorie_id=?, prix_vente=?, taux_tva=?,
-                        gere_en_stock=?, quantite_stock=?, seuil_alerte=?, actif=?, created_at=?, updated_at=?
+                        gere_en_stock=?, quantite_stock=COALESCE(quantite_stock, ?), seuil_alerte=?, actif=?, created_at=?, updated_at=?
                     WHERE id=?
                     """;
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
