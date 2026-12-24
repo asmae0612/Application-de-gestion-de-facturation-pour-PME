@@ -1,0 +1,1 @@
+ALTER TABLE depense ADD COLUMN IF NOT EXISTS facture_id INTEGER REFERENCES facture(id);
