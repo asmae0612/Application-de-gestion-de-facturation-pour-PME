@@ -26,8 +26,7 @@ public class AuditLogRepository {
     public AuditLog save(AuditLog log) {
         String sql = """
                 INSERT INTO audit_log (utilisateur_id, action, entite, entite_id, details, adresse_ip, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                RETURNING id
+                VALUES (?, ?, ?, ?, CAST(? AS jsonb), ?, ?)                RETURNING id
                 """;
         LocalDateTime created = log.getCreatedAt() != null
                 ? log.getCreatedAt()
