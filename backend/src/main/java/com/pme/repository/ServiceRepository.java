@@ -12,6 +12,15 @@ import java.util.Optional;
 
 public class ServiceRepository {
 
+    private static final String SELECT_WITH_CATEGORIE = """
+            SELECT s.id, s.code, s.designation, s.description, s.categorie_id,
+                   c.nom AS categorie_nom,
+                   s.tarif, s.modalite_facturation, s.taux_tva, s.actif,
+                   s.created_at, s.updated_at
+            FROM service s
+            LEFT JOIN categorie c ON c.id = s.categorie_id
+            """;
+
     private final DataSource ds;
 
     public ServiceRepository(DataSource ds) {
@@ -19,12 +28,7 @@ public class ServiceRepository {
     }
 
     public List<Service> findAll() {
-        String sql = """
-                SELECT id, code, designation, description, categorie_id, tarif,
-                       modalite_facturation, taux_tva, actif, created_at, updated_at
-                FROM service
-                ORDER BY id DESC
-                """;
+        String sql = SELECT_WITH_CATEGORIE + " ORDER BY s.id DESC";
         List<Service> list = new ArrayList<>();
         try (Connection conn = ds.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -47,12 +51,7 @@ public class ServiceRepository {
     }
 
     public Optional<Service> findById(Connection conn, int id) throws SQLException {
-        String sql = """
-                SELECT id, code, designation, description, categorie_id, tarif,
-                       modalite_facturation, taux_tva, actif, created_at, updated_at
-                FROM service
-                WHERE id = ?
-                """;
+        String sql = SELECT_WITH_CATEGORIE + " WHERE s.id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             try (ResultSet rs = ps.executeQuery()) {
@@ -86,7 +85,7 @@ public class ServiceRepository {
                     if (rs.next()) s.setId(rs.getInt("id"));
                 }
             }
-            return s;
+            return findById(conn, s.getId()).orElse(s);
         }
 
         String sql = """
@@ -109,7 +108,7 @@ public class ServiceRepository {
             ps.setInt(10, s.getId());
             ps.executeUpdate();
         }
-        return s;
+        return findById(conn, s.getId()).orElse(s);
     }
 
     public boolean estCommande(int id) {
@@ -132,6 +131,9 @@ public class ServiceRepository {
             ps.setInt(1, id);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
+            if ("23503".equals(e.getSQLState())) {
+                throw new AppException(409, "Ce service est référencé dans d'autres documents (devis, facture...). Désactivez-le au lieu de le supprimer.");
+            }
             throw new AppException(500, "Erreur SQL suppression service");
         }
     }
@@ -144,6 +146,7 @@ public class ServiceRepository {
         s.setDescription(rs.getString("description"));
         int catId = rs.getInt("categorie_id");
         s.setCategorieId(rs.wasNull() ? null : catId);
+        s.setCategorieNom(rs.getString("categorie_nom"));
         s.setTarif(rs.getBigDecimal("tarif"));
         s.setModaliteFacturation(rs.getString("modalite_facturation"));
         s.setTauxTva(rs.getBigDecimal("taux_tva"));

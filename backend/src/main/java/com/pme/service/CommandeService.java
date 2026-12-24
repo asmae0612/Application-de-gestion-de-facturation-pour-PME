@@ -33,6 +33,10 @@ public class CommandeService {
             "ANNULEE", Set.of()
     );
 
+    private static final Set<String> ETATS_ACTIFS_EXECUTION = Set.of(
+            "EN_PREPARATION", "PARTIELLEMENT_LIVREE"
+    );
+
     private final CommandeRepository repo;
     private final DevisService devisService;
     private final DataSource ds;
@@ -46,12 +50,55 @@ public class CommandeService {
     }
 
     public List<Commande> findAll() {
-        return repo.findAll();
+        List<Commande> commandes = repo.findAll();
+        try (Connection conn = ds.getConnection()) {
+            for (Commande c : commandes) {
+                enrichirDisponibiliteActions(conn, c);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur SQL chargement lignes commandes");
+        }
+        return commandes;
     }
 
     public Commande findById(int id) {
-        return repo.findById(id)
+        Commande c = repo.findById(id)
                 .orElseThrow(() -> new AppException(404, "Commande introuvable : " + id));
+        try (Connection conn = ds.getConnection()) {
+            enrichirDisponibiliteActions(conn, c);
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur SQL chargement lignes commande");
+        }
+        return c;
+    }
+
+    private void enrichirDisponibiliteActions(Connection conn, Commande c) throws SQLException {
+        boolean etatActif = ETATS_ACTIFS_EXECUTION.contains(c.getEtat());
+        if (!etatActif) {
+            c.setAProduitsLivrables(false);
+            c.setAServicesRestants(false);
+            return;
+        }
+
+        List<CommandeLigne> lignes = c.getLignes();
+        if (lignes == null || lignes.isEmpty()) {
+            lignes = repo.findLignesByCommande(conn, c.getId());
+        }
+
+        boolean hasProduits = false;
+        boolean hasServices = false;
+
+        for (CommandeLigne l : lignes) {
+            int livree = l.getQuantiteLivree() == null ? 0 : l.getQuantiteLivree();
+            int reste = l.getQuantiteCommandee() - livree;
+            if (reste <= 0) continue;
+
+            if (l.getProduitId() != null) hasProduits = true;
+            if (l.getServiceId() != null) hasServices = true;
+        }
+
+        c.setAProduitsLivrables(hasProduits);
+        c.setAServicesRestants(hasServices);
     }
 
     public Commande creerDepuisDevis(int devisId, Integer userId) {
@@ -118,6 +165,7 @@ public class CommandeService {
                 }
 
                 saved = repo.save(conn, c);
+                enrichirDisponibiliteActions(conn, saved);
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
                 conn.rollback();
@@ -182,6 +230,7 @@ public class CommandeService {
                 c.setTotalTtc(ht.add(tva));
                 c.setLignes(enregistrees);
                 saved = repo.save(conn, c);
+                enrichirDisponibiliteActions(conn, saved);
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
                 conn.rollback();

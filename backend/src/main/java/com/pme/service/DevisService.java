@@ -14,6 +14,8 @@ import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -108,7 +110,7 @@ public class DevisService {
                 if (e instanceof AppException ae) throw ae;
                 e.printStackTrace();
                 throw new AppException(500, "Erreur SQL creation devis : " + e.getMessage());
-            }finally {
+            } finally {
                 conn.setAutoCommit(true);
             }
         } catch (SQLException e) {
@@ -123,6 +125,9 @@ public class DevisService {
     }
 
     public Devis update(int id, Devis data, Integer userId) {
+        if (data == null) {
+            throw new AppException(400, "Données de mise à jour obligatoires");
+        }
         Devis updated;
         try (Connection conn = ds.getConnection()) {
             conn.setAutoCommit(false);
@@ -259,6 +264,29 @@ public class DevisService {
             if (l.getDesignation() == null || l.getDesignation().isBlank()) l.setDesignation(p.getNom());
             if (l.getPrixUnitaire() == null) l.setPrixUnitaire(p.getPrixVente());
             if (l.getTauxTva() == null) l.setTauxTva(p.getTauxTva());
+        } else {
+            String sql = "SELECT designation, tarif, taux_tva, actif FROM service WHERE id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, l.getServiceId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        throw new AppException(404, "Service introuvable : " + l.getServiceId());
+                    }
+                    if (!rs.getBoolean("actif")) {
+                        throw new AppException(400, "Service désactivé : " + l.getServiceId());
+                    }
+                    if (l.getDesignation() == null || l.getDesignation().isBlank()) {
+                        l.setDesignation(rs.getString("designation"));
+                    }
+                    if (l.getPrixUnitaire() == null) {
+                        l.setPrixUnitaire(rs.getBigDecimal("tarif"));
+                    }
+                    BigDecimal tva = rs.getBigDecimal("taux_tva");
+                    if (l.getTauxTva() == null) {
+                        l.setTauxTva(tva != null ? tva : new BigDecimal("20"));
+                    }
+                }
+            }
         }
         if (l.getDesignation() == null || l.getDesignation().isBlank()) {
             throw new AppException(400, "designation obligatoire");
