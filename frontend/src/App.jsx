@@ -5,6 +5,7 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Clients from "./pages/Clients";
 import Fournisseurs from "./pages/Fournisseurs";
+import Relances from "./pages/Relances";
 import Produits from "./pages/Produits";
 import Services from "./pages/Services";
 import Categories from "./pages/Categories";
@@ -69,6 +70,7 @@ export default function App() {
             <Route path="/commandes" element={<AvecRole module="commandes"><Commandes /></AvecRole>} />
             <Route path="/factures" element={<AvecRole module="factures"><Factures /></AvecRole>} />
             <Route path="/paiements" element={<AvecRole module="paiements"><Paiements /></AvecRole>} />
+            <Route path="/relances" element={<AvecRole module="relances"><Relances /></AvecRole>} />
             <Route path="/litiges" element={<AvecRole module="litiges"><Litiges /></AvecRole>} />
             <Route path="/depenses" element={<AvecRole module="depenses"><Depenses /></AvecRole>} />
             <Route path="/utilisateurs" element={<AvecRole module="utilisateurs"><Utilisateurs /></AvecRole>} />
