@@ -161,10 +161,10 @@ public class PaiementService {
 
     private int appliquerSurFacture(Connection conn, int factureId, BigDecimal montant) {
         String sql = "UPDATE facture SET montant_paye = montant_paye + ?, "
-                + "statut = CASE WHEN montant_paye + ? >= total_ttc THEN 'PAYEE' ELSE 'PARTIELLEMENT_PAYEE' END, "
+                + "statut = CASE WHEN montant_paye + ? >= total_ttc - montant_avoir THEN 'PAYEE' ELSE 'PARTIELLEMENT_PAYEE' END, "
                 + "updated_at = now() "
                 + "WHERE id = ? AND statut IN ('VALIDEE', 'PARTIELLEMENT_PAYEE', 'EN_RETARD') "
-                + "AND montant_paye + ? <= total_ttc";
+                + "AND montant_paye + ? <= total_ttc - montant_avoir";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setBigDecimal(1, montant);
             ps.setBigDecimal(2, montant);

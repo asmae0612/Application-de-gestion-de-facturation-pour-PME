@@ -28,10 +28,11 @@ public class FacturePdfService {
         Font gras = new Font(Font.HELVETICA, 11, Font.BOLD);
         Font normal = new Font(Font.HELVETICA, 10);
 
-        doc.add(new Paragraph("FACTURE " + f.getNumero(), titre));
+        doc.add(new Paragraph(("AVOIR".equals(f.getType()) ? "AVOIR " : "FACTURE ") + f.getNumero(), titre));
         doc.add(new Paragraph("Client : " + nomClient, normal));
         doc.add(new Paragraph("Date d'émission : " + f.getDateEmission(), normal));
-        doc.add(new Paragraph("Date limite de paiement : " + f.getDateEcheance(), normal));
+        if (f.getDateEcheance() != null)
+            doc.add(new Paragraph("Date limite de paiement : " + f.getDateEcheance(), normal));
         doc.add(new Paragraph(" "));
 
         PdfPTable table = new PdfPTable(new float[]{4, 1, 2, 1.5f, 1.5f, 2});
@@ -55,8 +56,11 @@ public class FacturePdfService {
         doc.add(new Paragraph("Total HT : " + money(f.getMontantHt()), normal));
         doc.add(new Paragraph("TVA : " + money(f.getMontantTva()), normal));
         doc.add(new Paragraph("Total TTC : " + money(f.getMontantTtc()), gras));
-        doc.add(new Paragraph("Déjà payé : " + money(f.getMontantPaye()), normal));
-        doc.add(new Paragraph("Reste à payer : " + money(f.getResteAPayer()), gras));
+        if (!"AVOIR".equals(f.getType())) {
+            doc.add(new Paragraph("Déjà payé : " + money(f.getMontantPaye()), normal));
+            doc.add(new Paragraph("Avoirs : " + money(f.getMontantAvoir()), normal));
+            doc.add(new Paragraph("Reste à payer : " + money(f.getResteAPayer()), gras));
+        }
 
         doc.close();
         return out.toByteArray();

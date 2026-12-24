@@ -8,6 +8,7 @@ import com.pme.config.Database;
 import com.pme.controller.AdresseClientController;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
+import com.pme.controller.AvoirController;
 import com.pme.controller.CategorieController;
 import com.pme.controller.ClientController;
 import com.pme.controller.CommandeController;
@@ -64,6 +65,7 @@ import com.pme.security.JwtUtil;
 import com.pme.service.AdresseClientService;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
+import com.pme.service.AvoirService;
 import com.pme.service.CategorieService;
 import com.pme.service.ClientService;
 import com.pme.service.CommandeLigneService;
@@ -230,6 +232,7 @@ public class Main {
         new PaiementController(paiementService).register(app);
         new DepenseController(depenseService).register(app);
         new RelanceController(relanceService).register(app);
+        new AvoirController(new AvoirService(ds, auditService), factureService).register(app);
 
         app.start(7070);
     }
