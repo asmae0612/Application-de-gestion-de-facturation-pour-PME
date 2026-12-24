@@ -20,7 +20,18 @@ public class Facture {
     private BigDecimal montantPaye = BigDecimal.ZERO;
     private List<FactureLigne> lignes = new ArrayList<>();
 
+    private String type = "FACTURE";
+    private Integer factureOrigineId;
+    private BigDecimal montantAvoir = BigDecimal.ZERO;
+
     public Facture() {}
+
+    public String getType() { return type; }
+    public void setType(String type) { this.type = type; }
+    public Integer getFactureOrigineId() { return factureOrigineId; }
+    public void setFactureOrigineId(Integer factureOrigineId) { this.factureOrigineId = factureOrigineId; }
+    public BigDecimal getMontantAvoir() { return montantAvoir; }
+    public void setMontantAvoir(BigDecimal montantAvoir) { this.montantAvoir = montantAvoir; }
 
     public Integer getId() { return id; }
     public void setId(Integer id) { this.id = id; }
@@ -50,6 +61,8 @@ public class Facture {
     public BigDecimal getResteAPayer() {
         BigDecimal ttc = montantTtc != null ? montantTtc : BigDecimal.ZERO;
         BigDecimal paye = montantPaye != null ? montantPaye : BigDecimal.ZERO;
-        return ttc.subtract(paye);
+        if ("AVOIR".equals(type)) return BigDecimal.ZERO; // un avoir n'est pas à encaisser
+        BigDecimal avoir = montantAvoir != null ? montantAvoir : BigDecimal.ZERO;
+        return ttc.subtract(paye).subtract(avoir);
     }
 }

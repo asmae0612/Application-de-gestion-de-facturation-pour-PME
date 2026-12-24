@@ -27,7 +27,7 @@ export default function Paiements() {
 
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const ttc = (f) => Number(f.montantTtc ?? 0);
-  const reste = (f) => ttc(f) - Number(f.montantPaye ?? 0);
+  const reste = (f) => ttc(f) - Number(f.montantPaye ?? 0) - Number(f.montantAvoir ?? 0);
 
   const factureChoisie = creancesQ.data?.find((f) => String(f.id) === String(factureId));
 
