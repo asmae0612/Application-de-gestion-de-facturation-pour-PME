@@ -48,11 +48,13 @@ public class ClientService {
 
     public Client create(Client c) {
         verifier(c);
+        LocalDateTime now = LocalDateTime.now();
         c.setActif(true);
         if (c.getDelaiPaiement() == null) c.setDelaiPaiement(30);
         if (c.getRemise() == null) c.setRemise(BigDecimal.ZERO);
         if (c.getPays() == null || c.getPays().isBlank()) c.setPays("Maroc");
-        if (c.getCreatedAt() == null) c.setCreatedAt(LocalDateTime.now());
+        if (c.getCreatedAt() == null) c.setCreatedAt(now);
+        c.setUpdatedAt(now);
         c.setCode("TEMP");
 
         try (Connection conn = ds.getConnection()) {
@@ -66,10 +68,11 @@ public class ClientService {
                 return c;
             } catch (Exception e) {
                 conn.rollback();
-                throw new RuntimeException("Erreur création client", e);
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur création client : " + e.getMessage());
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Erreur connexion SQL", e);
+            throw new AppException(500, "Erreur connexion SQL : " + e.getMessage());
         }
     }
 
@@ -88,7 +91,9 @@ public class ClientService {
         if (data.getDelaiPaiement() != null) c.setDelaiPaiement(data.getDelaiPaiement());
         if (data.getRemise() != null) c.setRemise(data.getRemise());
         c.setPlafondEncours(data.getPlafondEncours());
+        c.setGrilleTarifaireId(data.getGrilleTarifaireId());
         if (data.getActif() != null) c.setActif(data.getActif());
+        c.setUpdatedAt(LocalDateTime.now());
         return repo.update(c);
     }
 
