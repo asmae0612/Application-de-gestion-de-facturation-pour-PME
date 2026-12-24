@@ -16,6 +16,7 @@ import Utilisateurs from "./pages/Utilisateurs";
 import AuditPage from "./pages/AuditPage";
 import { acces } from "./roles";
 import Litiges from "./pages/Litiges";
+import Depenses from "./pages/Depenses";
 
 const queryClient = new QueryClient();
 
@@ -69,6 +70,7 @@ export default function App() {
             <Route path="/factures" element={<AvecRole module="factures"><Factures /></AvecRole>} />
             <Route path="/paiements" element={<AvecRole module="paiements"><Paiements /></AvecRole>} />
             <Route path="/litiges" element={<AvecRole module="litiges"><Litiges /></AvecRole>} />
+            <Route path="/depenses" element={<AvecRole module="depenses"><Depenses /></AvecRole>} />
             <Route path="/utilisateurs" element={<AvecRole module="utilisateurs"><Utilisateurs /></AvecRole>} />
             <Route path="/audit" element={<AvecRole module="audit"><AuditPage /></AvecRole>} />
           </Route>
