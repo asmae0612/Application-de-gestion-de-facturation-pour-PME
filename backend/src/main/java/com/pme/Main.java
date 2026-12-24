@@ -26,6 +26,7 @@ import com.pme.controller.LivraisonController;
 import com.pme.controller.PaiementController;
 import com.pme.controller.PrestationController;
 import com.pme.controller.ProduitController;
+import com.pme.controller.RelanceController;
 import com.pme.controller.ServiceController;
 import com.pme.controller.StockController;
 import com.pme.controller.UtilisateurController;
@@ -55,6 +56,7 @@ import com.pme.repository.PaiementFactureRepository;
 import com.pme.repository.PaiementRepository;
 import com.pme.repository.PrestationRepository;
 import com.pme.repository.ProduitRepository;
+import com.pme.repository.RelanceRepository;
 import com.pme.repository.ServiceRepository;
 import com.pme.repository.UtilisateurRepository;
 import com.pme.security.AccessManager;
@@ -83,14 +85,13 @@ import com.pme.service.MailService;
 import com.pme.service.PaiementService;
 import com.pme.service.PrestationService;
 import com.pme.service.ProduitService;
+import com.pme.service.RelanceService;
 import com.pme.service.ServiceService;
 import com.pme.service.StockService;
 import com.pme.service.UtilisateurService;
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
-import com.pme.controller.RelanceController;
-import com.pme.repository.RelanceRepository;
-import com.pme.service.RelanceService;
+
 import javax.sql.DataSource;
 import java.util.Map;
 
@@ -154,6 +155,7 @@ public class Main {
         PaiementFactureRepository paiementFactureRepository = new PaiementFactureRepository(ds);
         FournisseurRepository fournisseurRepository = new FournisseurRepository(ds);
         DepenseRepository depenseRepository = new DepenseRepository(ds);
+        RelanceRepository relanceRepository = new RelanceRepository(ds);
 
         AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
@@ -200,6 +202,8 @@ public class Main {
                 litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
         PaiementService paiementService = new PaiementService(
                 paiementRepository, paiementFactureRepository, factureRepository, ds, auditService);
+        RelanceService relanceService = new RelanceService(
+                factureRepository, relanceRepository, emailClientRepository, mailService, auditService);
 
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
@@ -225,10 +229,8 @@ public class Main {
         new LitigeController(litigeService).register(app);
         new PaiementController(paiementService).register(app);
         new DepenseController(depenseService).register(app);
-        RelanceService relanceService = new RelanceService(
-                factureRepository, new RelanceRepository(ds), emailClientRepository,
-                mailService, auditService);
         new RelanceController(relanceService).register(app);
+
         app.start(7070);
     }
 }
