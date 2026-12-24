@@ -7,6 +7,7 @@ import com.pme.exception.AppException;
 import com.pme.repository.ClientRepository;
 import com.pme.repository.DevisLigneRepository;
 import com.pme.repository.DevisRepository;
+import com.pme.repository.DevisVersionRepository;
 import com.pme.repository.ProduitRepository;
 
 import javax.sql.DataSource;
@@ -31,15 +32,24 @@ public class DevisService {
     private final AuditService auditService;
     private final DevisLigneRepository ligneRepo;
     private final ProduitRepository produitRepo;
+    private final DevisVersionService versionService;
 
     public DevisService(DevisRepository devisRepo, ClientRepository clientRepo,
                         DataSource ds, AuditService auditService) {
+        this(devisRepo, clientRepo, ds, auditService,
+                new DevisVersionService(new DevisVersionRepository(ds), devisRepo, ds, auditService));
+    }
+
+    public DevisService(DevisRepository devisRepo, ClientRepository clientRepo,
+                        DataSource ds, AuditService auditService,
+                        DevisVersionService versionService) {
         this.devisRepo = devisRepo;
         this.clientRepo = clientRepo;
         this.ds = ds;
         this.auditService = auditService;
         this.ligneRepo = new DevisLigneRepository(ds);
         this.produitRepo = new ProduitRepository(ds);
+        this.versionService = versionService;
     }
 
     public List<Devis> findAll() {
@@ -89,12 +99,16 @@ public class DevisService {
                     appliquerLignes(conn, d, lignes);
                 }
                 created = devisRepo.save(conn, d);
+                if (versionService != null) {
+                    versionService.enregistrerSnapshot(conn, created, "Création initiale", userId);
+                }
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
                 conn.rollback();
                 if (e instanceof AppException ae) throw ae;
-                throw new AppException(500, "Erreur SQL creation devis");
-            } finally {
+                e.printStackTrace();
+                throw new AppException(500, "Erreur SQL creation devis : " + e.getMessage());
+            }finally {
                 conn.setAutoCommit(true);
             }
         } catch (SQLException e) {
@@ -127,7 +141,8 @@ public class DevisService {
                 if (data.getNotes() != null) d.setNotes(data.getNotes());
                 verifierDates(d);
 
-                d.setVersionCourante(d.getVersionCourante() + 1);
+                int nextVersion = (d.getVersionCourante() == null ? 1 : d.getVersionCourante()) + 1;
+                d.setVersionCourante(nextVersion);
                 d.setUpdatedAt(LocalDateTime.now());
                 List<DevisLigne> lignes = data.getLignes();
                 if (lignes != null && !lignes.isEmpty()) {
@@ -136,6 +151,9 @@ public class DevisService {
                     d.setLignes(ligneRepo.findByDevis(d.getId()));
                 }
                 updated = devisRepo.save(conn, d);
+                if (versionService != null) {
+                    versionService.enregistrerSnapshot(conn, updated, "Mise à jour v" + nextVersion, userId);
+                }
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
                 conn.rollback();
@@ -159,14 +177,31 @@ public class DevisService {
         if (nouvelEtat == null || !ETATS.contains(nouvelEtat)) {
             throw new AppException(400, "Etat invalide : EN_PREPARATION, ENVOYE, ACCEPTE, REFUSE ou EXPIRE");
         }
-        Devis d = findById(id);
-        if ("ACCEPTE".equals(d.getEtat())) {
-            throw new AppException(400, "Un devis accepté ne peut plus changer d'état");
+        Devis saved;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Devis d = devisRepo.findById(conn, id)
+                        .orElseThrow(() -> new AppException(404, "Devis introuvable : " + id));
+                if ("ACCEPTE".equals(d.getEtat())) {
+                    throw new AppException(400, "Un devis accepté ne peut plus changer d'état");
+                }
+                d.setLignes(ligneRepo.findByDevis(id));
+                d.setEtat(nouvelEtat);
+                d.setUpdatedAt(LocalDateTime.now());
+                saved = devisRepo.save(conn, d);
+                saved.setLignes(d.getLignes());
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL changement etat devis" + e.getMessage());
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
         }
-        d.setEtat(nouvelEtat);
-        d.setUpdatedAt(LocalDateTime.now());
-        Devis saved = devisRepo.save(d);
-        saved.setLignes(d.getLignes());
 
         if (auditService != null) {
             auditService.log(userId, "CHANGE_ETAT", "DEVIS", saved.getId(),
