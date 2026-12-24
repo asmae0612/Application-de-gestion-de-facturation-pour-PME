@@ -5,105 +5,87 @@ import com.pme.exception.AppException;
 import com.pme.repository.CategorieRepository;
 
 import java.util.List;
+import java.util.Set;
 
 public class CategorieService {
 
-    private final CategorieRepository categorieRepo;
+    private static final Set<String> TYPES_VALIDES = Set.of("PRODUIT", "SERVICE", "MIXTE");
+
+    private final CategorieRepository repo;
     private final AuditService auditService;
 
-    public CategorieService(CategorieRepository categorieRepo, AuditService auditService) {
-        this.categorieRepo = categorieRepo;
+    public CategorieService(CategorieRepository repo, AuditService auditService) {
+        this.repo = repo;
         this.auditService = auditService;
     }
 
-    // ---------- Lecture ----------
-
     public List<Categorie> findAll(boolean activesSeulement) {
-        return activesSeulement ? categorieRepo.findActives() : categorieRepo.findAll();
+        return repo.findAll(null, activesSeulement ? Boolean.TRUE : null);
     }
 
-    public Categorie findById(int id) {
-        return categorieRepo.findById(id)
-                .orElseThrow(() -> new AppException(404, "Catégorie introuvable : " + id));
+    public List<Categorie> findAll(String type, Boolean activesSeulement) {
+        String normalise = (type == null || type.isBlank()) ? null : normaliserType(type);
+        return repo.findAll(normalise, activesSeulement);
     }
 
     public List<Categorie> findByType(String type) {
-        if (type == null || type.isBlank()) {
-            throw new AppException(400, "Le type de catégorie est obligatoire");
-        }
-        return categorieRepo.findByType(type.trim());
+        return repo.findAll(normaliserType(type), null);
     }
 
-    // ---------- Création ----------
+    public Categorie findById(int id) {
+        return repo.findById(id)
+                .orElseThrow(() -> new AppException(404, "Categorie introuvable : " + id));
+    }
 
     public Categorie create(Categorie data, Integer userId) {
-        valider(data);
+        if (data == null || data.getNom() == null || data.getNom().isBlank()) {
+            throw new AppException(400, "Le nom de la categorie est obligatoire");
+        }
 
         Categorie c = new Categorie();
-        c.setId(null);
         c.setNom(data.getNom().trim());
         c.setDescription(data.getDescription() != null ? data.getDescription().trim() : null);
-        c.setType(data.getType() != null && !data.getType().isBlank() ? data.getType().trim() : null);
-        c.setActif(data.getActif() != null ? data.getActif() : Boolean.TRUE);
+        c.setType(normaliserType(data.getType()));
+        c.setActif(data.getActif() == null || data.getActif());
 
-        Categorie saved = categorieRepo.save(c);
-
-        if (auditService != null) {
-            auditService.log(userId, "CREATE", "CATEGORIE", saved.getId(),
-                    "Création catégorie " + saved.getNom());
-        }
+        Categorie saved = repo.save(c);
+        auditService.log(userId, "CREATE", "CATEGORIE", saved.getId(), "Creation categorie " + saved.getNom());
         return saved;
     }
 
-    // ---------- Modification ----------
-
     public Categorie update(int id, Categorie data, Integer userId) {
-        Categorie existante = findById(id);
-        valider(data);
+        Categorie existing = findById(id);
 
-        existante.setNom(data.getNom().trim());
-        if (data.getDescription() != null) {
-            existante.setDescription(data.getDescription().trim());
+        if (data.getNom() != null && !data.getNom().isBlank()) {
+            existing.setNom(data.getNom().trim());
         }
-        if (data.getType() != null) {
-            existante.setType(data.getType().isBlank() ? null : data.getType().trim());
+        if (data.getDescription() != null) {
+            existing.setDescription(data.getDescription().trim());
+        }
+        if (data.getType() != null && !data.getType().isBlank()) {
+            existing.setType(normaliserType(data.getType()));
         }
         if (data.getActif() != null) {
-            existante.setActif(data.getActif());
+            existing.setActif(data.getActif());
         }
 
-        Categorie updated = categorieRepo.save(existante);
-
-        if (auditService != null) {
-            auditService.log(userId, "UPDATE", "CATEGORIE", updated.getId(),
-                    "Mise à jour catégorie " + updated.getNom());
-        }
-        return updated;
+        Categorie saved = repo.save(existing);
+        auditService.log(userId, "UPDATE", "CATEGORIE", saved.getId(), "Mise a jour categorie " + saved.getNom());
+        return saved;
     }
-
-    // ---------- Suppression ----------
 
     public void delete(int id, Integer userId) {
-        Categorie existante = findById(id);
-        categorieRepo.deleteById(id);
-
-        if (auditService != null) {
-            auditService.log(userId, "DELETE", "CATEGORIE", id,
-                    "Suppression catégorie " + existante.getNom());
-        }
+        Categorie existing = findById(id);
+        existing.setActif(false);
+        repo.save(existing);
+        auditService.log(userId, "DEACTIVATE", "CATEGORIE", id, "Desactivation categorie " + existing.getNom());
     }
 
-    // ---------- Méthodes privées ----------
-
-    private void valider(Categorie c) {
-        if (c == null || c.getNom() == null || c.getNom().isBlank()) {
-            throw new AppException(400, "Le nom de la catégorie est obligatoire");
+    private String normaliserType(String type) {
+        String upper = type.trim().toUpperCase();
+        if (!TYPES_VALIDES.contains(upper)) {
+            throw new AppException(400, "Type de categorie invalide : " + type);
         }
-        if (c.getNom().trim().length() > 100) {
-            throw new AppException(400, "Le nom ne doit pas dépasser 100 caractères");
-        }
-        if (c.getType() != null && c.getType().trim().length() > 20) {
-            throw new AppException(400, "Le type ne doit pas dépasser 20 caractères");
-        }
+        return upper;
     }
 }

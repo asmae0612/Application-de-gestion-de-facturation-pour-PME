@@ -2,143 +2,214 @@ package com.pme.service;
 
 import com.pme.domain.Service;
 import com.pme.exception.AppException;
-import com.pme.repository.CategorieRepository;
 import com.pme.repository.ServiceRepository;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
 
 public class ServiceService {
 
-    private final ServiceRepository serviceRepo;
-    private final CategorieRepository categorieRepo;
+    private static final String MODALITE_PAR_DEFAUT = "FORFAIT";
+
+    private final ServiceRepository repo;
+    private final DataSource ds;
     private final AuditService auditService;
 
-    public ServiceService(ServiceRepository serviceRepo,
-                          CategorieRepository categorieRepo,
-                          AuditService auditService) {
-        this.serviceRepo = serviceRepo;
-        this.categorieRepo = categorieRepo;
+    public ServiceService(ServiceRepository repo, DataSource ds, AuditService auditService) {
+        this.repo = repo;
+        this.ds = ds;
         this.auditService = auditService;
     }
 
-    public List<Service> findAll(boolean actifsSeulement) {
-        return actifsSeulement ? serviceRepo.findActifs() : serviceRepo.findAll();
+    public List<Service> findAll() {
+        return repo.findAll();
     }
 
     public Service findById(int id) {
-        return serviceRepo.findById(id)
+        return repo.findById(id)
                 .orElseThrow(() -> new AppException(404, "Service introuvable : " + id));
     }
 
-    public List<Service> findByCategorie(int categorieId) {
-        categorieRepo.findById(categorieId)
-                .orElseThrow(() -> new AppException(404, "Categorie introuvable : " + categorieId));
-        return serviceRepo.findByCategorie(categorieId);
-    }
-
-    public Service create(Service data, Integer userId) {
-        valider(data);
-        verifierCategorieSiPresente(data.getCategorieId());
+    public Service create(Service s, Integer userId) {
+        if (s == null || s.getDesignation() == null || s.getDesignation().isBlank()) {
+            throw new AppException(400, "La désignation du service est obligatoire");
+        }
+        if (s.getTarif() != null && s.getTarif().compareTo(BigDecimal.ZERO) < 0) {
+            throw new AppException(400, "Le tarif ne peut pas être négatif");
+        }
 
         LocalDateTime now = LocalDateTime.now();
-        Service s = new Service();
         s.setId(null);
-        s.setCode(data.getCode() != null && !data.getCode().isBlank() ? data.getCode().trim() : null);
-        s.setDesignation(data.getDesignation().trim());
-        s.setDescription(data.getDescription() != null ? data.getDescription().trim() : null);
-        s.setCategorieId(data.getCategorieId());
-        s.setTarif(data.getTarif() != null ? data.getTarif() : BigDecimal.ZERO);
-        s.setModaliteFacturation(data.getModaliteFacturation() != null && !data.getModaliteFacturation().isBlank()
-                ? data.getModaliteFacturation().trim()
-                : null);
-        s.setTauxTva(data.getTauxTva() != null ? data.getTauxTva() : new BigDecimal("20"));
-        s.setActif(data.getActif() != null ? data.getActif() : Boolean.TRUE);
+        s.setActif(true);
+        if (s.getTarif() == null) s.setTarif(BigDecimal.ZERO);
+        if (s.getTauxTva() == null) s.setTauxTva(new BigDecimal("20"));
+        if (s.getModaliteFacturation() == null || s.getModaliteFacturation().isBlank()) {
+            s.setModaliteFacturation(MODALITE_PAR_DEFAUT);
+        }
         s.setCreatedAt(now);
         s.setUpdatedAt(now);
+        s.setCode("T" + (System.currentTimeMillis() % 1_000_000_000L));
 
-        Service saved = serviceRepo.save(s);
-
-        if (auditService != null) {
-            auditService.log(userId, "CREATE", "SERVICE", saved.getId(),
-                    "Creation service " + saved.getDesignation());
+        Service saved;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                repo.save(conn, s);
+                s.setCode(String.format("SRV-%03d", s.getId()));
+                s.setUpdatedAt(LocalDateTime.now());
+                saved = repo.save(conn, s);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                e.printStackTrace();
+                if (e instanceof AppException ae) throw ae;
+                String msg = e.getMessage() != null ? e.getMessage() : "Erreur SQL création service";
+                throw new AppException(500, "Erreur SQL création service : " + msg);
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+            throw new AppException(500, "Erreur connexion SQL");
         }
+
+        auditService.log(userId, "CREATE", "SERVICE", saved.getId(), "Création service " + saved.getCode());
         return saved;
     }
 
     public Service update(int id, Service data, Integer userId) {
-        Service existant = findById(id);
-        valider(data);
-        verifierCategorieSiPresente(data.getCategorieId());
+        if (data == null) {
+            throw new AppException(400, "Données de mise à jour obligatoires");
+        }
+        if (data.getTarif() != null && data.getTarif().compareTo(BigDecimal.ZERO) < 0) {
+            throw new AppException(400, "Le tarif ne peut pas être négatif");
+        }
 
-        if (data.getCode() != null) {
-            existant.setCode(data.getCode().isBlank() ? null : data.getCode().trim());
-        }
-        existant.setDesignation(data.getDesignation().trim());
-        if (data.getDescription() != null) {
-            existant.setDescription(data.getDescription().trim());
-        }
-        if (data.getCategorieId() != null) {
-            existant.setCategorieId(data.getCategorieId());
-        }
-        if (data.getTarif() != null) {
-            existant.setTarif(data.getTarif());
-        }
-        if (data.getModaliteFacturation() != null) {
-            existant.setModaliteFacturation(data.getModaliteFacturation().isBlank()
-                    ? null
-                    : data.getModaliteFacturation().trim());
-        }
-        if (data.getTauxTva() != null) {
-            existant.setTauxTva(data.getTauxTva());
-        }
-        if (data.getActif() != null) {
-            existant.setActif(data.getActif());
-        }
-        existant.setUpdatedAt(LocalDateTime.now());
+        Service saved;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Service s = repo.findById(conn, id)
+                        .orElseThrow(() -> new AppException(404, "Service introuvable : " + id));
 
-        Service updated = serviceRepo.save(existant);
+                if (data.getDesignation() != null && !data.getDesignation().isBlank()) {
+                    s.setDesignation(data.getDesignation());
+                }
+                if (data.getDescription() != null) s.setDescription(data.getDescription());
+                s.setCategorieId(data.getCategorieId());
+                if (data.getTarif() != null) s.setTarif(data.getTarif());
+                if (data.getModaliteFacturation() != null && !data.getModaliteFacturation().isBlank()) {
+                    s.setModaliteFacturation(data.getModaliteFacturation());
+                } else if (s.getModaliteFacturation() == null || s.getModaliteFacturation().isBlank()) {
+                    s.setModaliteFacturation(MODALITE_PAR_DEFAUT);
+                }
+                if (data.getTauxTva() != null) s.setTauxTva(data.getTauxTva());
+                if (data.getActif() != null) s.setActif(data.getActif());
+                s.setUpdatedAt(LocalDateTime.now());
 
-        if (auditService != null) {
-            auditService.log(userId, "UPDATE", "SERVICE", updated.getId(),
-                    "Mise a jour service " + updated.getDesignation());
+                saved = repo.save(conn, s);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                e.printStackTrace();
+                if (e instanceof AppException ae) throw ae;
+                String msg = e.getMessage() != null ? e.getMessage() : "Erreur SQL mise à jour service";
+                throw new AppException(500, "Erreur SQL mise à jour service : " + msg);
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+            throw new AppException(500, "Erreur connexion SQL");
         }
-        return updated;
+
+        auditService.log(userId, "UPDATE", "SERVICE", saved.getId(), "Mise à jour service " + saved.getCode());
+        return saved;
+    }
+
+    public void deactivate(int id, Integer userId) {
+        String code;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Service s = repo.findById(conn, id)
+                        .orElseThrow(() -> new AppException(404, "Service introuvable : " + id));
+                code = s.getCode();
+                s.setActif(false);
+                s.setUpdatedAt(LocalDateTime.now());
+                repo.save(conn, s);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                e.printStackTrace();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL désactivation service");
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+            throw new AppException(500, "Erreur connexion SQL");
+        }
+
+        auditService.log(userId, "DEACTIVATE", "SERVICE", id, "Désactivation service " + code);
     }
 
     public void delete(int id, Integer userId) {
-        Service existant = findById(id);
-        serviceRepo.deleteById(id);
+        Service s = findById(id);
 
-        if (auditService != null) {
-            auditService.log(userId, "DELETE", "SERVICE", id,
-                    "Suppression service " + existant.getDesignation());
+        if (repo.estCommande(id)) {
+            auditService.log(
+                    userId,
+                    "DELETE_BLOCKED",
+                    "SERVICE",
+                    id,
+                    "Suppression refusée : service " + s.getCode() + " (" + s.getDesignation() + ") déjà présent dans une commande"
+            );
+            throw new AppException(
+                    409,
+                    "Impossible de supprimer le service " + s.getCode() + " : il est déjà lié à une commande"
+            );
         }
-    }
 
-    private void valider(Service s) {
-        if (s == null || s.getDesignation() == null || s.getDesignation().isBlank()) {
-            throw new AppException(400, "La designation du service est obligatoire");
-        }
-        if (s.getDesignation().trim().length() > 150) {
-            throw new AppException(400, "La designation ne doit pas depasser 150 caracteres");
-        }
-        if (s.getCode() != null && s.getCode().trim().length() > 30) {
-            throw new AppException(400, "Le code ne doit pas depasser 30 caracteres");
-        }
-        if (s.getTarif() != null && s.getTarif().compareTo(BigDecimal.ZERO) < 0) {
-            throw new AppException(400, "Le tarif doit etre positif ou nul");
-        }
-        if (s.getTauxTva() != null && s.getTauxTva().compareTo(BigDecimal.ZERO) < 0) {
-            throw new AppException(400, "Le taux de TVA ne peut pas etre negatif");
-        }
-    }
+        String categorie = s.getCategorieNom() != null
+                ? s.getCategorieNom()
+                : (s.getCategorieId() == null ? "aucune" : "#" + s.getCategorieId());
+        String description = (s.getDescription() == null || s.getDescription().isBlank())
+                ? "-" : s.getDescription();
 
-    private void verifierCategorieSiPresente(Integer categorieId) {
-        if (categorieId != null) {
-            categorieRepo.findById(categorieId)
-                    .orElseThrow(() -> new AppException(404, "Categorie introuvable : " + categorieId));
+        boolean supprime;
+        try {
+            supprime = repo.deleteById(id);
+        } catch (AppException e) {
+            auditService.log(userId, "DELETE_BLOCKED", "SERVICE", id,
+                    "Suppression refusée : service " + s.getCode() + " (" + s.getDesignation() + ") : " + e.getMessage());
+            throw e;
         }
+        if (!supprime) {
+            throw new AppException(404, "Service introuvable : " + id);
+        }
+
+        auditService.log(
+                userId,
+                "DELETE",
+                "SERVICE",
+                id,
+                String.format(
+                        "Suppression service %s (%s) | tarif=%s tva=%s modalite=%s catId=%s | categorie=%s | description=%s",
+                        s.getCode(),
+                        s.getDesignation(),
+                        s.getTarif(),
+                        s.getTauxTva(),
+                        s.getModaliteFacturation(),
+                        s.getCategorieId() == null ? "null" : s.getCategorieId(),
+                        categorie,
+                        description
+                )
+        );
     }
 }

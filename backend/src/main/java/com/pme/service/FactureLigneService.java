@@ -3,7 +3,6 @@ package com.pme.service;
 import com.pme.domain.Facture;
 import com.pme.domain.FactureLigne;
 import com.pme.exception.AppException;
-import com.pme.orm.Transaction;
 import com.pme.repository.FactureLigneRepository;
 import com.pme.repository.FactureRepository;
 
@@ -11,6 +10,7 @@ import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,91 +31,116 @@ public class FactureLigneService {
         this.auditService = auditService;
     }
 
-    // ---------- Lecture ----------
-
     public List<FactureLigne> findByFacture(int factureId) {
         factureRepo.findById(factureId)
                 .orElseThrow(() -> new AppException(404, "Facture introuvable : " + factureId));
         return ligneRepo.findByFacture(factureId);
     }
 
-    // ---------- Ajout ----------
-
     public Facture ajouter(int factureId, FactureLigne data, Integer userId) {
+        if (data == null) throw new AppException(400, "Ligne obligatoire");
         verifier(data);
 
-        Transaction.run(ds, conn -> {
-            Facture f = brouillon(conn, factureId);
-            List<FactureLigne> lignes = new ArrayList<>(ligneRepo.findByFacture(factureId));
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Facture f = brouillon(conn, factureId);
+                List<FactureLigne> lignes = new ArrayList<>(ligneRepo.findByFacture(conn, factureId));
 
-            data.setId(null);
-            data.setFactureId(factureId);
-            calculer(data);
-            ligneRepo.save(conn, data);
+                data.setId(null);
+                data.setFactureId(factureId);
+                calculer(data);
+                ligneRepo.save(conn, data);
 
-            lignes.add(data);
-            recalculer(conn, f, lignes);
-            return f;
-        });
+                lignes.add(data);
+                recalculer(conn, f, lignes);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL ajout ligne facture");
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
+        }
 
         audit(userId, "AJOUT_LIGNE", factureId, "Ligne ajoutee : " + data.getDesignation());
         return charger(factureId);
     }
 
-    // ---------- Modification ----------
-
     public Facture modifier(int factureId, int ligneId, FactureLigne data, Integer userId) {
-        Transaction.run(ds, conn -> {
-            Facture f = brouillon(conn, factureId);
-            FactureLigne l = trouver(conn, factureId, ligneId);
+        if (data == null) throw new AppException(400, "Ligne obligatoire");
 
-            if (data.getDesignation() != null && !data.getDesignation().isBlank()) l.setDesignation(data.getDesignation());
-            if (data.getQuantite() != null) l.setQuantite(data.getQuantite());
-            if (data.getPrixUnitaire() != null) l.setPrixUnitaire(data.getPrixUnitaire());
-            if (data.getRemise() != null) l.setRemise(data.getRemise());
-            if (data.getTauxTva() != null) l.setTauxTva(data.getTauxTva());
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Facture f = brouillon(conn, factureId);
+                FactureLigne l = trouver(conn, factureId, ligneId);
 
-            verifier(l);
-            calculer(l);
-            ligneRepo.save(conn, l);
+                if (data.getDesignation() != null && !data.getDesignation().isBlank()) l.setDesignation(data.getDesignation());
+                if (data.getQuantite() != null) l.setQuantite(data.getQuantite());
+                if (data.getPrixUnitaire() != null) l.setPrixUnitaire(data.getPrixUnitaire());
+                if (data.getRemise() != null) l.setRemise(data.getRemise());
+                if (data.getTauxTva() != null) l.setTauxTva(data.getTauxTva());
 
-            List<FactureLigne> lignes = ligneRepo.findByFacture(factureId).stream()
-                    .map(x -> x.getId().equals(l.getId()) ? l : x)
-                    .toList();
-            recalculer(conn, f, lignes);
-            return f;
-        });
+                verifier(l);
+                calculer(l);
+                ligneRepo.save(conn, l);
+
+                List<FactureLigne> lignes = ligneRepo.findByFacture(conn, factureId).stream()
+                        .map(x -> x.getId().equals(l.getId()) ? l : x)
+                        .toList();
+                recalculer(conn, f, lignes);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL modification ligne facture");
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
+        }
 
         audit(userId, "MODIF_LIGNE", factureId, "Ligne " + ligneId + " modifiee");
         return charger(factureId);
     }
 
-    // ---------- Suppression ----------
-
     public Facture supprimer(int factureId, int ligneId, Integer userId) {
-        Transaction.run(ds, conn -> {
-            Facture f = brouillon(conn, factureId);
-            trouver(conn, factureId, ligneId);
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Facture f = brouillon(conn, factureId);
+                trouver(conn, factureId, ligneId);
 
-            List<FactureLigne> restantes = ligneRepo.findByFacture(factureId).stream()
-                    .filter(x -> !x.getId().equals(ligneId))
-                    .toList();
-            if (restantes.isEmpty())
-                throw new AppException(400, "Une facture doit garder au moins une ligne");
+                List<FactureLigne> restantes = ligneRepo.findByFacture(conn, factureId).stream()
+                        .filter(x -> !x.getId().equals(ligneId))
+                        .toList();
+                if (restantes.isEmpty())
+                    throw new AppException(400, "Une facture doit garder au moins une ligne");
 
-            ligneRepo.supprimer(conn, ligneId);
-            recalculer(conn, f, restantes);
-            return f;
-        });
+                ligneRepo.supprimer(conn, ligneId);
+                recalculer(conn, f, restantes);
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL suppression ligne facture");
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
+        }
 
         audit(userId, "SUPPR_LIGNE", factureId, "Ligne " + ligneId + " supprimee");
         return charger(factureId);
     }
 
-    // ---------- Méthodes privées ----------
-
-    // La facture doit exister ET être encore BROUILLON (sinon elle est verrouillée)
-    private Facture brouillon(Connection conn, int factureId) {
+    private Facture brouillon(Connection conn, int factureId) throws SQLException {
         Facture f = factureRepo.findById(conn, factureId)
                 .orElseThrow(() -> new AppException(404, "Facture introuvable : " + factureId));
         if (!"BROUILLON".equals(f.getStatut()))
@@ -123,7 +148,7 @@ public class FactureLigneService {
         return f;
     }
 
-    private FactureLigne trouver(Connection conn, int factureId, int ligneId) {
+    private FactureLigne trouver(Connection conn, int factureId, int ligneId) throws SQLException {
         return ligneRepo.findById(conn, ligneId)
                 .filter(l -> l.getFactureId() != null && l.getFactureId() == factureId)
                 .orElseThrow(() -> new AppException(404, "Ligne introuvable : " + ligneId));
@@ -142,7 +167,6 @@ public class FactureLigneService {
             throw new AppException(400, "La remise doit être entre 0 et 100 %");
     }
 
-    // total HT de la ligne = prix x quantité x (1 - remise %)
     private void calculer(FactureLigne l) {
         BigDecimal ligneHt = l.getPrixUnitaire()
                 .multiply(BigDecimal.valueOf(l.getQuantite()))
@@ -151,7 +175,7 @@ public class FactureLigneService {
         l.setTotalHt(ligneHt);
     }
 
-    private void recalculer(Connection conn, Facture f, List<FactureLigne> lignes) {
+    private void recalculer(Connection conn, Facture f, List<FactureLigne> lignes) throws SQLException {
         BigDecimal ht = BigDecimal.ZERO;
         BigDecimal tva = BigDecimal.ZERO;
         for (FactureLigne l : lignes) {

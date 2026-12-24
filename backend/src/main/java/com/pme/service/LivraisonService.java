@@ -1,12 +1,22 @@
 package com.pme.service;
 
-import com.pme.domain.*;
+import com.pme.domain.BonLivraison;
+import com.pme.domain.BonLivraisonLigne;
+import com.pme.domain.Commande;
+import com.pme.domain.CommandeLigne;
+import com.pme.domain.MouvementStock;
+import com.pme.domain.Prestation;
 import com.pme.exception.AppException;
-import com.pme.orm.Transaction;
-import com.pme.repository.*;
+import com.pme.repository.BonLivraisonLigneRepository;
+import com.pme.repository.BonLivraisonRepository;
+import com.pme.repository.CommandeRepository;
+import com.pme.repository.PrestationRepository;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -15,35 +25,31 @@ import java.util.Set;
 
 public class LivraisonService {
 
-    // On ne livre que si la commande est en préparation ou déjà partiellement livrée
     private static final Set<String> ETATS_LIVRABLES = Set.of("EN_PREPARATION", "PARTIELLEMENT_LIVREE");
 
     private final DataSource ds;
     private final CommandeRepository commandeRepo;
-    private final CommandeLigneRepository ligneRepo;
     private final BonLivraisonRepository blRepo;
     private final BonLivraisonLigneRepository blLigneRepo;
     private final PrestationRepository prestationRepo;
-    private final ClientRepository clientRepo;
-    private final ProduitRepository produitRepo;
     private final StockService stockService;
     private final AuditService audit;
 
-    public LivraisonService(DataSource ds, CommandeRepository commandeRepo, ClientRepository clientRepo,
-                            StockService stockService, AuditService audit) {
+    public LivraisonService(DataSource ds,
+                            CommandeRepository commandeRepo,
+                            BonLivraisonRepository blRepo,
+                            BonLivraisonLigneRepository blLigneRepo,
+                            PrestationRepository prestationRepo,
+                            StockService stockService,
+                            AuditService audit) {
         this.ds = ds;
         this.commandeRepo = commandeRepo;
-        this.clientRepo = clientRepo;
+        this.blRepo = blRepo;
+        this.blLigneRepo = blLigneRepo;
+        this.prestationRepo = prestationRepo;
         this.stockService = stockService;
         this.audit = audit;
-        this.ligneRepo = new CommandeLigneRepository(ds);
-        this.blRepo = new BonLivraisonRepository(ds);
-        this.blLigneRepo = new BonLivraisonLigneRepository(ds);
-        this.prestationRepo = new PrestationRepository(ds);
-        this.produitRepo = new ProduitRepository(ds);
     }
-
-    // ---------- Lecture ----------
 
     public List<BonLivraison> parCommande(int commandeId) {
         List<BonLivraison> bons = blRepo.findByCommande(commandeId);
@@ -59,105 +65,137 @@ public class LivraisonService {
     }
 
     public List<Prestation> prestations(int commandeId) {
-        Set<Integer> idsLignes = new java.util.HashSet<>();
-        for (CommandeLigne l : ligneRepo.findByCommande(commandeId)) idsLignes.add(l.getId());
-        return prestationRepo.findAll().stream()
-                .filter(p -> idsLignes.contains(p.getCommandeLigneId()))
-                .toList();
+        List<Integer> idsLignes = new ArrayList<>();
+        try (Connection conn = ds.getConnection()) {
+            for (CommandeLigne l : commandeRepo.findLignesByCommande(conn, commandeId)) {
+                idsLignes.add(l.getId());
+            }
+            if (idsLignes.isEmpty()) {
+                return List.of();
+            }
+            return prestationRepo.findByCommandeLigneIds(idsLignes);
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur SQL prestations de commande");
+        }
     }
 
-    // ---------- Livraison de produits ----------
-
     public BonLivraison livrer(int commandeId, BonLivraison demande, Integer userId) {
-        Commande cmd = commandeLivrable(commandeId);
-
-        if (demande.getLignes() == null || demande.getLignes().isEmpty())
+        if (demande == null || demande.getLignes() == null || demande.getLignes().isEmpty())
             throw new AppException(400, "Aucune ligne à livrer");
 
-        String adresse = demande.getAdresseLivraison();
-        if (adresse == null || adresse.isBlank()) {
-            Client client = clientRepo.findById(cmd.getClientId()).orElse(null);
-            adresse = client == null ? null : client.getAdresse();
-        }
-        if (adresse == null || adresse.isBlank())
-            throw new AppException(400, "adresseLivraison obligatoire (le client n'a pas d'adresse)");
+        BonLivraison saved;
+        Commande cmd;
 
-        BonLivraison bl = new BonLivraison();
-        bl.setCommandeId(commandeId);
-        bl.setDateLivraison(LocalDate.now());
-        bl.setAdresseLivraison(adresse);
-        bl.setCreatedAt(LocalDateTime.now());
-        bl.setNumero("T" + System.nanoTime());
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                cmd = commandeLivrable(conn, commandeId);
 
-        // bon + lignes + sortie de stock + état de la commande : tout réussit ou tout est annulé
-        BonLivraison saved = Transaction.run(ds, conn -> {
-            blRepo.save(conn, bl);
-            bl.setNumero(String.format("BL-%d-%04d", LocalDate.now().getYear(), bl.getId()));
-            blRepo.save(conn, bl);
+                String adresse = demande.getAdresseLivraison();
+                if (adresse == null || adresse.isBlank()) {
+                    adresse = trouverAdresseClient(conn, cmd.getClientId());
+                }
+                if (adresse == null || adresse.isBlank())
+                    throw new AppException(400, "adresseLivraison obligatoire (le client n'a pas d'adresse)");
 
-            List<BonLivraisonLigne> enregistrees = new ArrayList<>();
-            for (BonLivraisonLigne dem : demande.getLignes()) {
-                CommandeLigne l = ligneDeLaCommande(conn, dem.getCommandeLigneId(), commandeId);
-                if (l.getProduitId() == null)
-                    throw new AppException(400, "Ligne " + l.getId() + " : c'est un service, utilisez les prestations");
+                BonLivraison bl = new BonLivraison();
+                bl.setCommandeId(commandeId);
+                bl.setDateLivraison(LocalDate.now());
+                bl.setAdresseLivraison(adresse);
+                bl.setCreatedAt(LocalDateTime.now());
+                bl.setNumero("T" + System.nanoTime());
 
-                int q = quantiteValide(dem.getQuantiteLivree(), l);
+                blRepo.save(conn, bl);
+                bl.setNumero(String.format("BL-%d-%04d", LocalDate.now().getYear(), bl.getId()));
+                blRepo.save(conn, bl);
 
-                BonLivraisonLigne bll = new BonLivraisonLigne();
-                bll.setBonLivraisonId(bl.getId());
-                bll.setCommandeLigneId(l.getId());
-                bll.setQuantiteLivree(q);
-                blLigneRepo.save(conn, bll);
-                enregistrees.add(bll);
+                List<BonLivraisonLigne> enregistrees = new ArrayList<>();
+                for (BonLivraisonLigne dem : demande.getLignes()) {
+                    CommandeLigne l = ligneDeLaCommande(conn, dem.getCommandeLigneId(), commandeId);
+                    if (l.getProduitId() == null)
+                        throw new AppException(400, "Ligne " + l.getId() + " : c'est un service, utilisez les prestations");
 
-                sortirDuStock(conn, l, q, bl);
-                avancerLigne(conn, l, q);
+                    int q = quantiteValide(dem.getQuantiteLivree(), l);
+
+                    BonLivraisonLigne bll = new BonLivraisonLigne();
+                    bll.setBonLivraisonId(bl.getId());
+                    bll.setCommandeLigneId(l.getId());
+                    bll.setQuantiteLivree(q);
+                    blLigneRepo.save(conn, bll);
+                    enregistrees.add(bll);
+
+                    sortirDuStock(conn, l, q, bl);
+                    avancerLigne(conn, l, q);
+                }
+
+                majEtatCommande(conn, cmd);
+                bl.setLignes(enregistrees);
+                saved = bl;
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL lors de la livraison");
+            } finally {
+                conn.setAutoCommit(true);
             }
-            majEtatCommande(conn, cmd);
-            bl.setLignes(enregistrees);
-            return bl;
-        });
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
+        }
 
         audit.log(userId, "LIVRAISON", "COMMANDE", commandeId,
                 "Bon " + saved.getNumero() + " pour commande " + cmd.getNumero());
         return saved;
     }
 
-    // ---------- Prestation de service ----------
-
     public Prestation enregistrerPrestation(int commandeId, Prestation p, Integer userId) {
-        Commande cmd = commandeLivrable(commandeId);
+        if (p == null) throw new AppException(400, "Prestation obligatoire");
 
-        Prestation saved = Transaction.run(ds, conn -> {
-            CommandeLigne l = ligneDeLaCommande(conn, p.getCommandeLigneId(), commandeId);
-            if (l.getServiceId() == null)
-                throw new AppException(400, "Cette ligne n'est pas un service");
+        Prestation saved;
+        Commande cmd;
 
-            int q = quantiteValide(p.getQuantite(), l);
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                cmd = commandeLivrable(conn, commandeId);
+                CommandeLigne l = ligneDeLaCommande(conn, p.getCommandeLigneId(), commandeId);
+                if (l.getServiceId() == null)
+                    throw new AppException(400, "Cette ligne n'est pas un service");
 
-            p.setId(null);
-            p.setQuantite(q);
-            if (p.getDatePrestation() == null) p.setDatePrestation(LocalDate.now());
-            p.setCreatedAt(LocalDateTime.now());
-            prestationRepo.save(conn, p);
+                int q = quantiteValide(p.getQuantite(), l);
 
-            avancerLigne(conn, l, q);
-            majEtatCommande(conn, cmd);
+                p.setId(null);
+                p.setQuantite(q);
+                if (p.getDatePrestation() == null) p.setDatePrestation(LocalDate.now());
+                p.setCreatedAt(LocalDateTime.now());
+                prestationRepo.save(conn, p);
 
-            boolean total = l.getQuantiteLivree().equals(l.getQuantiteCommandee());
-            p.setStatut(total ? "REALISEE_TOTALEMENT" : "REALISEE_PARTIELLEMENT");
-            return p;
-        });
+                avancerLigne(conn, l, q);
+                majEtatCommande(conn, cmd);
+
+                boolean total = l.getQuantiteLivree().equals(l.getQuantiteCommandee());
+                p.setStatut(total ? "REALISEE_TOTALEMENT" : "REALISEE_PARTIELLEMENT");
+                prestationRepo.save(conn, p);
+                saved = p;
+                conn.commit();
+            } catch (RuntimeException | SQLException e) {
+                conn.rollback();
+                if (e instanceof AppException ae) throw ae;
+                throw new AppException(500, "Erreur SQL lors de la prestation");
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur connexion SQL");
+        }
 
         audit.log(userId, "PRESTATION", "COMMANDE", commandeId,
                 "Prestation sur ligne " + saved.getCommandeLigneId() + " (" + saved.getStatut() + ")");
         return saved;
     }
 
-    // ---------- Méthodes privées ----------
-
-    private Commande commandeLivrable(int commandeId) {
-        Commande cmd = commandeRepo.findById(commandeId)
+    private Commande commandeLivrable(Connection conn, int commandeId) throws SQLException {
+        Commande cmd = commandeRepo.findById(conn, commandeId)
                 .orElseThrow(() -> new AppException(404, "Commande introuvable : " + commandeId));
         if (!ETATS_LIVRABLES.contains(cmd.getEtat()))
             throw new AppException(400, "La commande doit être EN_PREPARATION ou PARTIELLEMENT_LIVREE (état actuel : "
@@ -165,29 +203,59 @@ public class LivraisonService {
         return cmd;
     }
 
-    private CommandeLigne ligneDeLaCommande(Connection conn, Integer ligneId, int commandeId) {
+    private CommandeLigne ligneDeLaCommande(Connection conn, Integer ligneId, int commandeId) throws SQLException {
         if (ligneId == null) throw new AppException(400, "commandeLigneId obligatoire");
-        CommandeLigne l = ligneRepo.findById(conn, ligneId)
-                .orElseThrow(() -> new AppException(404, "Ligne de commande introuvable : " + ligneId));
-        if (!l.getCommandeId().equals(commandeId))
-            throw new AppException(400, "La ligne " + ligneId + " n'appartient pas à cette commande");
-        return l;
+        String sql = "SELECT * FROM commande_ligne WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, ligneId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new AppException(404, "Ligne de commande introuvable : " + ligneId);
+                CommandeLigne l = new CommandeLigne();
+                l.setId(rs.getInt("id"));
+                l.setCommandeId(rs.getInt("commande_id"));
+                l.setProduitId((Integer) rs.getObject("produit_id"));
+                l.setServiceId((Integer) rs.getObject("service_id"));
+                l.setDesignation(rs.getString("designation"));
+                l.setQuantiteCommandee(rs.getInt("quantite_commandee"));
+                l.setQuantiteLivree(rs.getInt("quantite_livree"));
+                l.setEtat(rs.getString("etat"));
+                if (!l.getCommandeId().equals(commandeId))
+                    throw new AppException(400, "La ligne " + ligneId + " n'appartient pas à cette commande");
+                return l;
+            }
+        }
     }
 
-    // La quantité doit être positive et ne pas dépasser le reste à livrer
     private int quantiteValide(Integer q, CommandeLigne l) {
         if (q == null || q <= 0) throw new AppException(400, "La quantité doit être positive");
-        int reste = l.getQuantiteCommandee() - l.getQuantiteLivree();
+        int livree = l.getQuantiteLivree() == null ? 0 : l.getQuantiteLivree();
+        int reste = l.getQuantiteCommandee() - livree;
         if (q > reste)
             throw new AppException(400, "Ligne " + l.getId() + " : reste à livrer = " + reste);
         return q;
     }
 
-    // Mouvement de sortie dans la MÊME transaction (stock jamais négatif)
-    private void sortirDuStock(Connection conn, CommandeLigne l, int q, BonLivraison bl) {
-        Produit p = produitRepo.findById(conn, l.getProduitId())
-                .orElseThrow(() -> new AppException(404, "Produit introuvable : " + l.getProduitId()));
-        if (!Boolean.TRUE.equals(p.getGereEnStock())) return;
+    private String trouverAdresseClient(Connection conn, int clientId) throws SQLException {
+        String sql = "SELECT adresse FROM client WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, clientId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString("adresse") : null;
+            }
+        }
+    }
+
+    private void sortirDuStock(Connection conn, CommandeLigne l, int q, BonLivraison bl) throws SQLException {
+        String sql = "SELECT gere_en_stock FROM produit WHERE id = ?";
+        boolean gereEnStock;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, l.getProduitId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new AppException(404, "Produit introuvable : " + l.getProduitId());
+                gereEnStock = rs.getBoolean("gere_en_stock");
+            }
+        }
+        if (!gereEnStock) return;
 
         MouvementStock m = new MouvementStock();
         m.setProduitId(l.getProduitId());
@@ -199,17 +267,30 @@ public class LivraisonService {
         stockService.enregistrer(conn, m);
     }
 
-    private void avancerLigne(Connection conn, CommandeLigne l, int q) {
-        l.setQuantiteLivree(l.getQuantiteLivree() + q);
-        l.setEtat(l.getQuantiteLivree().equals(l.getQuantiteCommandee()) ? "LIVREE" : "PARTIELLE");
-        ligneRepo.save(conn, l);
+    private void avancerLigne(Connection conn, CommandeLigne l, int q) throws SQLException {
+        int nouvelleQte = (l.getQuantiteLivree() == null ? 0 : l.getQuantiteLivree()) + q;
+        String etat = nouvelleQte == l.getQuantiteCommandee() ? "LIVREE" : "PARTIELLE";
+        String sql = "UPDATE commande_ligne SET quantite_livree = ?, etat = ? WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, nouvelleQte);
+            ps.setString(2, etat);
+            ps.setInt(3, l.getId());
+            ps.executeUpdate();
+        }
+        l.setQuantiteLivree(nouvelleQte);
+        l.setEtat(etat);
     }
 
-    // Toutes les lignes livrées => LIVREE, sinon PARTIELLEMENT_LIVREE
-    private void majEtatCommande(Connection conn, Commande cmd) {
-        boolean tout = ligneRepo.findAll(conn).stream()
-                .filter(l -> l.getCommandeId().equals(cmd.getId()))
-                .allMatch(l -> l.getQuantiteLivree().equals(l.getQuantiteCommandee()));
+    private void majEtatCommande(Connection conn, Commande cmd) throws SQLException {
+        List<CommandeLigne> lignes = commandeRepo.findLignesByCommande(conn, cmd.getId());
+        boolean tout = !lignes.isEmpty();
+        for (CommandeLigne l : lignes) {
+            int livree = l.getQuantiteLivree() == null ? 0 : l.getQuantiteLivree();
+            if (livree < l.getQuantiteCommandee()) {
+                tout = false;
+                break;
+            }
+        }
         cmd.setEtat(tout ? "LIVREE" : "PARTIELLEMENT_LIVREE");
         cmd.setUpdatedAt(LocalDateTime.now());
         commandeRepo.save(conn, cmd);

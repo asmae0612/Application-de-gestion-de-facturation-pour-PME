@@ -26,26 +26,28 @@ public class DevisEnvoiService {
         this.auditService = auditService;
     }
 
-    // PDF du devis (aperçu / téléchargement)
     public byte[] pdf(int id) {
         Devis d = devisService.findById(id);
         return pdfService.generer(d, emailRepo.findNom(d.getClientId()));
     }
 
-    // Génère le PDF, l'envoie au client par e-mail, puis passe le devis à ENVOYE
     public Map<String, Object> envoyer(int id, Integer userId) {
         Devis d = devisService.findById(id);
 
-        if (!"EN_PREPARATION".equals(d.getEtat()) && !"ENVOYE".equals(d.getEtat()))
+        if (!"EN_PREPARATION".equals(d.getEtat()) && !"ENVOYE".equals(d.getEtat())) {
             throw new AppException(400, "Un devis " + d.getEtat() + " ne peut pas être envoyé");
-        if (d.getLignes() == null || d.getLignes().isEmpty())
+        }
+        if (d.getLignes() == null || d.getLignes().isEmpty()) {
             throw new AppException(400, "Le devis n'a aucune ligne");
-        if (d.getDateValidite() != null && d.getDateValidite().isBefore(LocalDate.now()))
+        }
+        if (d.getDateValidite() != null && d.getDateValidite().isBefore(LocalDate.now())) {
             throw new AppException(400, "Le devis a dépassé sa date de validité");
+        }
 
         String email = emailRepo.findEmail(d.getClientId());
-        if (email == null || email.isBlank())
+        if (email == null || email.isBlank()) {
             throw new AppException(400, "Aucune adresse e-mail pour ce client (ni pour ses contacts)");
+        }
 
         String nomClient = emailRepo.findNom(d.getClientId());
         byte[] pdf = pdfService.generer(d, nomClient);
@@ -62,7 +64,6 @@ public class DevisEnvoiService {
             throw new AppException(502, "Envoi impossible : le serveur d'e-mails (MailHog) est-il démarré ? " + e.getMessage());
         }
 
-        // Le devis passe à ENVOYE seulement si l'e-mail est bien parti
         String etat = d.getEtat();
         if ("EN_PREPARATION".equals(etat)) {
             etat = devisService.changeEtat(id, "ENVOYE", userId).getEtat();

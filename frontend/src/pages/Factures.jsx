@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
-import { api } from "../api/client";
+import { api, apiFichier } from "../api/client";
+import { peutEcrire } from "../roles";
 
 export default function Factures() {
   const queryClient = useQueryClient();
@@ -11,6 +12,8 @@ export default function Factures() {
   const [delai, setDelai] = useState(30);
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
+  const [envoiId, setEnvoiId] = useState(null); // facture en cours d'envoi
+  const [ligne, setLigne] = useState(null); // ligne en cours d'ajout ou de modification
 
   const facturesQ = useQuery({
     queryKey: ["factures", filtre],
@@ -53,12 +56,84 @@ export default function Factures() {
     onError: (e) => { setMessage(""); setErreur(e.message); },
   });
 
+  // Envoie la facture au client par e-mail (PDF en pièce jointe)
+  const envoyer = useMutation({
+    mutationFn: (id) => api(`/api/factures/${id}/envoyer`, { method: "POST" }),
+    onSuccess: (r) => {
+      setMessage(`Facture envoyée à ${r.destinataire}`);
+      setErreur("");
+    },
+    onError: (e) => { setMessage(""); setErreur(e.message); },
+    onSettled: () => setEnvoiId(null),
+  });
+
+  function lancerEnvoi(id) {
+    setEnvoiId(id);
+    envoyer.mutate(id);
+  }
+
+  // Télécharge le PDF de la facture (la route demande le token)
+  async function telechargerPdf(f) {
+    try {
+      const blob = await apiFichier(`/api/factures/${f.id}/pdf`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${f.numero || "facture-" + f.id}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setErreur("");
+    } catch (e) {
+      setMessage("");
+      setErreur(e.message);
+    }
+  }
+
+  // Ajout, modification ou suppression d'une ligne (facture BROUILLON seulement)
+  const changerLigne = useMutation({
+    mutationFn: ({ factureId, ligneId, method, body }) =>
+      api(`/api/factures/${factureId}/lignes${ligneId ? "/" + ligneId : ""}`, { method, body }),
+    onSuccess: () => {
+      setLigne(null);
+      setErreur("");
+      setMessage("Facture mise à jour");
+      rafraichir();
+    },
+    onError: (e) => { setMessage(""); setErreur(e.message); },
+  });
+
+  function enregistrerLigne() {
+    changerLigne.mutate({
+      factureId: detailId,
+      ligneId: ligne.id,
+      method: ligne.id ? "PUT" : "POST",
+      body: {
+        designation: ligne.designation,
+        quantite: Number(ligne.quantite),
+        prixUnitaire: Number(ligne.prixUnitaire),
+        remise: Number(ligne.remise || 0),
+        tauxTva: Number(ligne.tauxTva),
+      },
+    });
+  }
+
+  function supprimerLigne(l) {
+    if (window.confirm(`Supprimer la ligne "${l.designation}" ?`)) {
+      changerLigne.mutate({ factureId: detailId, ligneId: l.id, method: "DELETE" });
+    }
+  }
+
+  const modifiable = detailQ.data?.statut === "BROUILLON" && peutEcrire("factures");
+
   if (facturesQ.isLoading) return <p>Chargement...</p>;
   if (facturesQ.error) return <p style={{ color: "red" }}>{facturesQ.error.message}</p>;
 
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const reste = (f) => (Number(f.montantTtc ?? f.totalTtc ?? 0) - Number(f.montantPaye ?? 0)).toFixed(2);
+
+  // Une facture peut être envoyée si elle est validée (ni brouillon, ni annulée)
+  const envoyable = (f) => f.statut !== "BROUILLON" && f.statut !== "ANNULEE";
 
   // Commandes livrées qui n'ont pas encore de facture
   const dejaFacturees = new Set((facturesQ.data || []).map((f) => f.commandeId));
@@ -81,9 +156,15 @@ export default function Factures() {
         ? "En retard" : "",
     actions: (
       <>
-        <button onClick={() => setDetailId(f.id)}>Détail</button>{" "}
+        <button onClick={() => { setLigne(null); setDetailId(f.id); }}>Détail</button>{" "}
+        <button onClick={() => telechargerPdf(f)}>PDF</button>{" "}
         {f.statut === "BROUILLON" && (
           <button onClick={() => valider.mutate(f.id)}>Valider</button>
+        )}
+        {envoyable(f) && (
+          <button onClick={() => lancerEnvoi(f.id)} disabled={envoiId === f.id}>
+            {envoiId === f.id ? "Envoi..." : "Envoyer par e-mail"}
+          </button>
         )}
       </>
     ),
@@ -153,6 +234,12 @@ export default function Factures() {
           <h3>
             Détail {detailQ.data.numero}{" "}
             <span style={{ color: couleur[detailQ.data.statut] }}>({detailQ.data.statut})</span>{" "}
+            <button onClick={() => telechargerPdf(detailQ.data)}>PDF</button>{" "}
+            {envoyable(detailQ.data) && (
+              <button onClick={() => lancerEnvoi(detailQ.data.id)} disabled={envoiId === detailQ.data.id}>
+                {envoiId === detailQ.data.id ? "Envoi..." : "Envoyer par e-mail"}
+              </button>
+            )}{" "}
             <button onClick={() => setDetailId(null)}>Fermer</button>
           </h3>
           {detailQ.data.statut !== "BROUILLON" && (
@@ -163,6 +250,7 @@ export default function Factures() {
               <tr>
                 <th>Désignation</th><th>Qté</th><th>Prix</th>
                 <th>Remise %</th><th>TVA %</th><th>Total HT</th>
+                {modifiable && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -174,10 +262,47 @@ export default function Factures() {
                   <td>{l.remise}</td>
                   <td>{l.tauxTva}</td>
                   <td>{l.totalHt}</td>
+                  {modifiable && (
+                    <td>
+                      <button onClick={() => setLigne({ ...l })}>Modifier</button>{" "}
+                      <button onClick={() => supprimerLigne(l)}>Supprimer</button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+
+          {modifiable && !ligne && (
+            <p>
+              <button onClick={() => setLigne({ designation: "", quantite: 1, prixUnitaire: "", remise: 0, tauxTva: 20 })}>
+                Ajouter une ligne
+              </button>
+            </p>
+          )}
+          {modifiable && ligne && (
+            <p>
+              {[
+                ["designation", "Désignation", "text"],
+                ["quantite", "Qté", "number"],
+                ["prixUnitaire", "Prix", "number"],
+                ["remise", "Remise %", "number"],
+                ["tauxTva", "TVA %", "number"],
+              ].map(([cle, titre, type]) => (
+                <label key={cle} style={{ marginRight: 10 }}>
+                  {titre}{" "}
+                  <input type={type} min="0" value={ligne[cle] ?? ""}
+                         style={{ width: type === "text" ? 180 : 80 }}
+                         onChange={(e) => setLigne({ ...ligne, [cle]: e.target.value })} />
+                </label>
+              ))}
+              <button onClick={enregistrerLigne}
+                      disabled={!ligne.designation || !ligne.quantite || ligne.prixUnitaire === "" || changerLigne.isPending}>
+                Enregistrer
+              </button>{" "}
+              <button onClick={() => setLigne(null)}>Annuler</button>
+            </p>
+          )}
           <p>
             HT : <b>{detailQ.data.montantHt ?? detailQ.data.totalHt}</b> | TVA :{" "}
             <b>{detailQ.data.montantTva ?? detailQ.data.totalTva}</b> | TTC :{" "}
