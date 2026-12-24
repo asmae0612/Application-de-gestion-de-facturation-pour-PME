@@ -24,6 +24,8 @@ public class Commande {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<CommandeLigne> lignes = new ArrayList<>();
+    private boolean aProduitsLivrables;
+    private boolean aServicesRestants;
 
     public Commande() {}
 
@@ -59,4 +61,8 @@ public class Commande {
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
     public List<CommandeLigne> getLignes() { return lignes; }
     public void setLignes(List<CommandeLigne> lignes) { this.lignes = lignes; }
+    public boolean getAProduitsLivrables() { return aProduitsLivrables; }
+    public void setAProduitsLivrables(boolean aProduitsLivrables) { this.aProduitsLivrables = aProduitsLivrables; }
+    public boolean getAServicesRestants() { return aServicesRestants; }
+    public void setAServicesRestants(boolean aServicesRestants) { this.aServicesRestants = aServicesRestants; }
 }

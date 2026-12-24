@@ -20,7 +20,6 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -66,17 +65,18 @@ public class LivraisonService {
     }
 
     public List<Prestation> prestations(int commandeId) {
-        Set<Integer> idsLignes = new HashSet<>();
+        List<Integer> idsLignes = new ArrayList<>();
         try (Connection conn = ds.getConnection()) {
             for (CommandeLigne l : commandeRepo.findLignesByCommande(conn, commandeId)) {
                 idsLignes.add(l.getId());
             }
+            if (idsLignes.isEmpty()) {
+                return List.of();
+            }
+            return prestationRepo.findByCommandeLigneIds(idsLignes);
         } catch (SQLException e) {
-            throw new AppException(500, "Erreur SQL lignes de commande");
+            throw new AppException(500, "Erreur SQL prestations de commande");
         }
-        return prestationRepo.findAll().stream()
-                .filter(p -> idsLignes.contains(p.getCommandeLigneId()))
-                .toList();
     }
 
     public BonLivraison livrer(int commandeId, BonLivraison demande, Integer userId) {

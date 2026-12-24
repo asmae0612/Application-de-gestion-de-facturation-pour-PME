@@ -24,6 +24,7 @@ import com.pme.controller.FournisseurController;
 import com.pme.controller.LitigeController;
 import com.pme.controller.LivraisonController;
 import com.pme.controller.PaiementController;
+import com.pme.controller.PrestationController;
 import com.pme.controller.ProduitController;
 import com.pme.controller.ServiceController;
 import com.pme.controller.StockController;
@@ -80,6 +81,7 @@ import com.pme.service.LitigeService;
 import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
 import com.pme.service.PaiementService;
+import com.pme.service.PrestationService;
 import com.pme.service.ProduitService;
 import com.pme.service.ServiceService;
 import com.pme.service.StockService;
@@ -125,7 +127,6 @@ public class Main {
 
         app.get("/api/health", ctx -> ctx.json(Map.of("status", "ok")));
 
-        // Repositories
         UtilisateurRepository utilisateurRepository = new UtilisateurRepository(ds);
         AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
         ClientRepository clientRepository = new ClientRepository(ds);
@@ -152,7 +153,6 @@ public class Main {
         FournisseurRepository fournisseurRepository = new FournisseurRepository(ds);
         DepenseRepository depenseRepository = new DepenseRepository(ds);
 
-        // Services
         AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
 
@@ -193,12 +193,12 @@ public class Main {
         LivraisonService livraisonService = new LivraisonService(
                 ds, commandeRepository, bonLivraisonRepository, bonLivraisonLigneRepository,
                 prestationRepository, stockService, auditService);
+        PrestationService prestationService = new PrestationService(ds, auditService);
         LitigeService litigeService = new LitigeService(
                 litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
         PaiementService paiementService = new PaiementService(
                 paiementRepository, paiementFactureRepository, factureRepository, ds, auditService);
 
-        // Contrôleurs
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
         new UtilisateurController(utilisateurService).register(app);
@@ -219,6 +219,7 @@ public class Main {
         new FactureLigneController(factureLigneService).register(app);
         new FactureEnvoiController(factureEnvoiService).register(app);
         new LivraisonController(livraisonService).register(app);
+        new PrestationController(prestationService).register(app);
         new LitigeController(litigeService).register(app);
         new PaiementController(paiementService).register(app);
         new DepenseController(depenseService).register(app);

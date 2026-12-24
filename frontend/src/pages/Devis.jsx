@@ -26,14 +26,18 @@ export default function Devis() {
 
   // Création
   const [clientId, setClientId] = useState("");
+  const [typeLigne, setTypeLigne] = useState("PRODUIT"); // "PRODUIT" | "SERVICE"
   const [produitId, setProduitId] = useState("");
+  const [serviceId, setServiceId] = useState("");
   const [quantite, setQuantite] = useState(1);
   const [notes, setNotes] = useState("");
   const [lignes, setLignes] = useState([]);
 
   // Édition
   const [edition, setEdition] = useState(null);
+  const [editTypeLigne, setEditTypeLigne] = useState("PRODUIT");
   const [editProduitId, setEditProduitId] = useState("");
+  const [editServiceId, setEditServiceId] = useState("");
   const [editQuantite, setEditQuantite] = useState(1);
 
   // Versions
@@ -49,6 +53,7 @@ export default function Devis() {
   const devisQ = useQuery({ queryKey: ["devis"], queryFn: () => api("/api/devis") });
   const clientsQ = useQuery({ queryKey: ["clients"], queryFn: () => api("/api/clients") });
   const produitsQ = useQuery({ queryKey: ["produits"], queryFn: () => api("/api/produits") });
+  const servicesQ = useQuery({ queryKey: ["services"], queryFn: () => api("/api/services") });
   const commandesQ = useQuery({
     queryKey: ["commandes"],
     queryFn: () => api("/api/commandes"),
@@ -63,6 +68,7 @@ export default function Devis() {
   function rafraichir() {
     queryClient.invalidateQueries({ queryKey: ["devis"] });
     queryClient.invalidateQueries({ queryKey: ["commandes"] });
+    queryClient.invalidateQueries({ queryKey: ["services"] });
     if (devisVersions?.id) {
       queryClient.invalidateQueries({ queryKey: ["devis-versions", devisVersions.id] });
     }
@@ -187,11 +193,53 @@ export default function Devis() {
     },
   });
 
+  const produitsActifs = (produitsQ.data ?? []).filter((p) => p.actif !== false);
+  const servicesActifs = (servicesQ.data ?? []).filter((s) => s.actif !== false);
+
+  const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
+  const nomProduit = (id) => produitsQ.data?.find((p) => p.id === id)?.nom ?? `#${id}`;
+  const nomService = (id) => servicesQ.data?.find((s) => s.id === id)?.designation ?? `#${id}`;
+
+  function libelleLigne(l) {
+    if (l.serviceId != null) {
+      return `[Service] ${l.designation ?? nomService(l.serviceId)}`;
+    }
+    return `[Produit] ${l.designation ?? nomProduit(l.produitId)}`;
+  }
+
   function ajouterLigne() {
     const qte = Math.max(1, Number(quantite) || 1);
-    if (!produitId) return;
-    setLignes([...lignes, { produitId: Number(produitId), quantite: qte }]);
-    setProduitId("");
+    if (typeLigne === "PRODUIT") {
+      if (!produitId) return;
+      const p = produitsActifs.find((item) => String(item.id) === String(produitId));
+      setLignes([
+        ...lignes,
+        {
+          produitId: Number(produitId),
+          serviceId: null,
+          designation: p?.nom ?? "",
+          prixUnitaire: Number(p?.prixVente ?? 0),
+          tauxTva: Number(p?.tauxTva ?? 20),
+          quantite: qte,
+        },
+      ]);
+      setProduitId("");
+    } else {
+      if (!serviceId) return;
+      const s = servicesActifs.find((item) => String(item.id) === String(serviceId));
+      setLignes([
+        ...lignes,
+        {
+          produitId: null,
+          serviceId: Number(serviceId),
+          designation: s?.designation ?? "",
+          prixUnitaire: Number(s?.tarif ?? 0),
+          tauxTva: Number(s?.tauxTva ?? 20),
+          quantite: qte,
+        },
+      ]);
+      setServiceId("");
+    }
     setQuantite(1);
   }
 
@@ -202,9 +250,10 @@ export default function Devis() {
       const detail = await api(`/api/devis/${d.id}`);
       const lignesInit = Array.isArray(detail.lignes)
         ? detail.lignes
-            .filter((l) => l.produitId != null)
+            .filter((l) => l.produitId != null || l.serviceId != null)
             .map((l) => ({
-              produitId: l.produitId,
+              produitId: l.produitId ?? null,
+              serviceId: l.serviceId ?? null,
               quantite: l.quantite,
               designation: l.designation,
               prixUnitaire: l.prixUnitaire,
@@ -219,7 +268,9 @@ export default function Devis() {
         notes: detail.notes ?? "",
         lignes: lignesInit,
       });
+      setEditTypeLigne("PRODUIT");
       setEditProduitId("");
+      setEditServiceId("");
       setEditQuantite(1);
     } catch (e) {
       setErreur(e.message);
@@ -235,20 +286,50 @@ export default function Devis() {
 
   function ajouterLigneEdition() {
     const qte = Math.max(1, Number(editQuantite) || 1);
-    if (!editProduitId || !edition) return;
-    setEdition({
-      ...edition,
-      lignes: [...edition.lignes, { produitId: Number(editProduitId), quantite: qte }],
-    });
-    setEditProduitId("");
+    if (!edition) return;
+
+    if (editTypeLigne === "PRODUIT") {
+      if (!editProduitId) return;
+      const p = produitsActifs.find((item) => String(item.id) === String(editProduitId));
+      setEdition({
+        ...edition,
+        lignes: [
+          ...edition.lignes,
+          {
+            produitId: Number(editProduitId),
+            serviceId: null,
+            designation: p?.nom ?? "",
+            prixUnitaire: Number(p?.prixVente ?? 0),
+            tauxTva: Number(p?.tauxTva ?? 20),
+            quantite: qte,
+          },
+        ],
+      });
+      setEditProduitId("");
+    } else {
+      if (!editServiceId) return;
+      const s = servicesActifs.find((item) => String(item.id) === String(editServiceId));
+      setEdition({
+        ...edition,
+        lignes: [
+          ...edition.lignes,
+          {
+            produitId: null,
+            serviceId: Number(editServiceId),
+            designation: s?.designation ?? "",
+            prixUnitaire: Number(s?.tarif ?? 0),
+            tauxTva: Number(s?.tauxTva ?? 20),
+            quantite: qte,
+          },
+        ],
+      });
+      setEditServiceId("");
+    }
     setEditQuantite(1);
   }
 
   if (devisQ.isLoading) return <p>Chargement...</p>;
   if (devisQ.error) return <p style={{ color: "red" }}>{devisQ.error.message}</p>;
-
-  const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
-  const nomProduit = (id) => produitsQ.data?.find((p) => p.id === id)?.nom ?? id;
 
   const commandesParDevis = {};
   for (const cmd of commandesQ.data ?? []) {
@@ -393,12 +474,35 @@ export default function Devis() {
             ))}
           </select>
 
-          <select value={produitId} onChange={(e) => setProduitId(e.target.value)}>
-            <option value="">-- Produit --</option>
-            {produitsQ.data?.filter((p) => p.actif).map((p) => (
-              <option key={p.id} value={p.id}>{p.code} - {p.nom}</option>
-            ))}
+          <select
+            value={typeLigne}
+            onChange={(e) => {
+              setTypeLigne(e.target.value);
+              setProduitId("");
+              setServiceId("");
+            }}
+          >
+            <option value="PRODUIT">Produit</option>
+            <option value="SERVICE">Service</option>
           </select>
+
+          {typeLigne === "PRODUIT" ? (
+            <select value={produitId} onChange={(e) => setProduitId(e.target.value)}>
+              <option value="">-- Produit --</option>
+              {produitsActifs.map((p) => (
+                <option key={p.id} value={p.id}>{p.code} - {p.nom}</option>
+              ))}
+            </select>
+          ) : (
+            <select value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+              <option value="">-- Service --</option>
+              {servicesActifs.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.code} - {s.designation} ({formatDH(s.tarif)})
+                </option>
+              ))}
+            </select>
+          )}
 
           <input
             type="number"
@@ -423,7 +527,7 @@ export default function Devis() {
           <ul style={{ marginTop: 10 }}>
             {lignes.map((l, i) => (
               <li key={i}>
-                {nomProduit(l.produitId)} x {l.quantite}{" "}
+                {libelleLigne(l)} x {l.quantite}{" "}
                 <button type="button" onClick={() => setLignes(lignes.filter((_, j) => j !== i))}>
                   Retirer
                 </button>
@@ -547,12 +651,36 @@ export default function Devis() {
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-            <select value={editProduitId} onChange={(e) => setEditProduitId(e.target.value)}>
-              <option value="">-- Ajouter un produit --</option>
-              {produitsQ.data?.filter((p) => p.actif).map((p) => (
-                <option key={p.id} value={p.id}>{p.code} - {p.nom}</option>
-              ))}
+            <select
+              value={editTypeLigne}
+              onChange={(e) => {
+                setEditTypeLigne(e.target.value);
+                setEditProduitId("");
+                setEditServiceId("");
+              }}
+            >
+              <option value="PRODUIT">Produit</option>
+              <option value="SERVICE">Service</option>
             </select>
+
+            {editTypeLigne === "PRODUIT" ? (
+              <select value={editProduitId} onChange={(e) => setEditProduitId(e.target.value)}>
+                <option value="">-- Ajouter un produit --</option>
+                {produitsActifs.map((p) => (
+                  <option key={p.id} value={p.id}>{p.code} - {p.nom}</option>
+                ))}
+              </select>
+            ) : (
+              <select value={editServiceId} onChange={(e) => setEditServiceId(e.target.value)}>
+                <option value="">-- Ajouter un service --</option>
+                {servicesActifs.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} - {s.designation} ({formatDH(s.tarif)})
+                  </option>
+                ))}
+              </select>
+            )}
+
             <input
               type="number"
               min="1"
@@ -566,7 +694,7 @@ export default function Devis() {
           <ul style={{ marginTop: 10 }}>
             {edition.lignes.map((l, i) => (
               <li key={i}>
-                {l.designation ?? nomProduit(l.produitId)} x {l.quantite}{" "}
+                {libelleLigne(l)} x {l.quantite}{" "}
                 <button
                   type="button"
                   onClick={() =>

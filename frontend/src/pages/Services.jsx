@@ -58,7 +58,7 @@ function formaterDetailsHistorique(details) {
   return raw.split("|")[0].trim();
 }
 
-function extraireSnapshotDepuisDetails(details) {
+function extraireSnapshotDepuisDetails(details, categories = []) {
   const raw = String(details ?? "").replace(/^"+|"+$/g, "").trim();
   const match = raw.match(/\(([^)]+)\)/);
   const designation =
@@ -72,6 +72,9 @@ function extraireSnapshotDepuisDetails(details) {
   const tarifMatch = raw.match(/tarif=([^\s|"]+)/);
   const tvaMatch = raw.match(/tva=([^\s|"]+)/);
   const modMatch = raw.match(/modalite=([^\s|"]+)/);
+  const catIdMatch = raw.match(/catId=([^\s|"]+)/);
+  const catNomMatch = raw.match(/categorie=([^|"]+)/);
+  const descMatch = raw.match(/description=([^|"]+)/);
 
   const tarif = tarifMatch && tarifMatch[1] !== "null" ? Number(tarifMatch[1]) : 0;
   const tauxTva = tvaMatch && tvaMatch[1] !== "null" ? Number(tvaMatch[1]) : 20;
@@ -80,10 +83,28 @@ function extraireSnapshotDepuisDetails(details) {
     ? modClean
     : "FORFAIT";
 
+  let categorieId = null;
+  if (catIdMatch && catIdMatch[1] !== "null" && !Number.isNaN(Number(catIdMatch[1]))) {
+    categorieId = Number(catIdMatch[1]);
+  } else if (catNomMatch) {
+    const catRaw = catNomMatch[1].trim();
+    if (catRaw.startsWith("#") && !Number.isNaN(Number(catRaw.slice(1)))) {
+      categorieId = Number(catRaw.slice(1));
+    } else if (catRaw && catRaw.toLowerCase() !== "aucune") {
+      const found = categories.find(
+        (c) => String(c.nom ?? "").toLowerCase() === catRaw.toLowerCase()
+      );
+      if (found) categorieId = found.id;
+    }
+  }
+
+  const descRaw = descMatch?.[1]?.trim();
+  const description = descRaw && descRaw !== "-" ? descRaw : null;
+
   return {
     designation,
-    description: "",
-    categorieId: null,
+    description,
+    categorieId,
     tarif: Number.isNaN(tarif) ? 0 : tarif,
     tauxTva: Number.isNaN(tauxTva) ? 20 : tauxTva,
     modaliteFacturation,
@@ -241,19 +262,9 @@ export default function Services() {
     onError: (e) => setErreur(e.message),
   });
 
-  const desactiver = useMutation({
-    mutationFn: (id) => api(`/api/services/${id}/deactivate`, { method: "PATCH" }),
-    onSuccess: () => {
-      setErreur("");
-      setMessage("Service désactivé");
-      rafraichir();
-    },
-    onError: (e) => setErreur(e.message),
-  });
-
   const restaurerDepuisHistorique = useMutation({
     mutationFn: async ({ log, key }) => {
-      const snap = extraireSnapshotDepuisDetails(log.details ?? log.message);
+      const snap = extraireSnapshotDepuisDetails(log.details ?? log.message, categories);
       const res = await api("/api/services", {
         method: "POST",
         body: snap,
@@ -355,34 +366,6 @@ export default function Services() {
         >
           Modifier
         </button>
-        {s.actif ? (
-          <button
-            type="button"
-            onClick={() => desactiver.mutate(s.id)}
-            disabled={desactiver.isPending}
-          >
-            Désactiver
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() =>
-              modifier.mutate({
-                id: s.id,
-                designation: s.designation ?? "",
-                categorieId: s.categorieId ?? "",
-                tarif: s.tarif ?? 0,
-                description: s.description ?? "",
-                modaliteFacturation: s.modaliteFacturation ?? "FORFAIT",
-                tauxTva: s.tauxTva ?? 20,
-                actif: true,
-              })
-            }
-            disabled={modifier.isPending}
-          >
-            Réactiver
-          </button>
-        )}
         <button
           type="button"
           onClick={() => {
