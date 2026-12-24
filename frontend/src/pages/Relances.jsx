@@ -78,6 +78,7 @@ export default function Relances() {
   const historique = relancesQ.data.map((r) => ({
     ...r,
     facture: numeroFacture(r.factureId),
+    niveau: r.niveau === 0 ? "Rappel" : r.niveau,
   }));
 
   return (
