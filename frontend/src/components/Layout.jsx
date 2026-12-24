@@ -4,6 +4,7 @@ import { acces, infoRole } from "../roles";
 const MENU = [
   { to: "/", titre: "Tableau de bord" },
   { to: "/clients", titre: "Clients", module: "clients" },
+  { to: "/fournisseurs", titre: "Fournisseurs", module: "fournisseurs" },
   { to: "/produits", titre: "Produits", module: "produits" },
   { to: "/services", titre: "Services", module: "services", fallbackModule: "produits" },
   { to: "/categories", titre: "Catégories", module: "categories", fallbackModule: "produits" },
