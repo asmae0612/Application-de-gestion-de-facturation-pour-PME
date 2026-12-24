@@ -89,6 +89,9 @@ import com.pme.service.RelanceService;
 import com.pme.service.ServiceService;
 import com.pme.service.StockService;
 import com.pme.service.UtilisateurService;
+import com.pme.controller.RelanceController;
+import com.pme.repository.RelanceRepository;
+import com.pme.service.RelanceService;
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
