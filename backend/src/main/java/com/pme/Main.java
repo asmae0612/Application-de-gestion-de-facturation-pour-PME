@@ -20,6 +20,7 @@ import com.pme.controller.DevisVersionController;
 import com.pme.controller.FactureController;
 import com.pme.controller.FactureEnvoiController;
 import com.pme.controller.FactureLigneController;
+import com.pme.controller.FournisseurController;
 import com.pme.controller.LitigeController;
 import com.pme.controller.LivraisonController;
 import com.pme.controller.PaiementController;
@@ -44,6 +45,7 @@ import com.pme.repository.DevisVersionRepository;
 import com.pme.repository.EmailClientRepository;
 import com.pme.repository.FactureLigneRepository;
 import com.pme.repository.FactureRepository;
+import com.pme.repository.FournisseurRepository;
 import com.pme.repository.LitigeHistoriqueRepository;
 import com.pme.repository.LitigePieceRepository;
 import com.pme.repository.LitigeRepository;
@@ -73,6 +75,7 @@ import com.pme.service.FactureEnvoiService;
 import com.pme.service.FactureLigneService;
 import com.pme.service.FacturePdfService;
 import com.pme.service.FactureService;
+import com.pme.service.FournisseurService;
 import com.pme.service.LitigeService;
 import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
@@ -146,6 +149,7 @@ public class Main {
         LitigeHistoriqueRepository litigeHistoriqueRepository = new LitigeHistoriqueRepository(ds);
         PaiementRepository paiementRepository = new PaiementRepository(ds);
         PaiementFactureRepository paiementFactureRepository = new PaiementFactureRepository(ds);
+        FournisseurRepository fournisseurRepository = new FournisseurRepository(ds);
         DepenseRepository depenseRepository = new DepenseRepository(ds);
 
         // Services
@@ -154,6 +158,7 @@ public class Main {
 
         AuditService auditService = new AuditService(auditLogRepository);
         UtilisateurService utilisateurService = new UtilisateurService(utilisateurRepository, auditService);
+        FournisseurService fournisseurService = new FournisseurService(fournisseurRepository, auditService);
         DepenseService depenseService = new DepenseService(depenseRepository, auditService);
 
         ClientService clientService = new ClientService(clientRepository, contactClientRepository, ds);
@@ -200,6 +205,7 @@ public class Main {
         new ClientController(clientService, auditService).register(app);
         new AdresseClientController(adresseClientService).register(app);
         new ContactClientController(contactClientService).register(app);
+        new FournisseurController(fournisseurService).register(app);
         new CategorieController(categorieService).register(app);
         new ProduitController(produitService).register(app);
         new ServiceController(serviceService).register(app);
