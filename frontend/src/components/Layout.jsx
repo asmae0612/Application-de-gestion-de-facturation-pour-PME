@@ -5,6 +5,7 @@ const MENU = [
   { to: "/", titre: "Tableau de bord" },
   { to: "/clients", titre: "Clients", module: "clients" },
   { to: "/produits", titre: "Produits", module: "produits" },
+  { to: "/services", titre: "Services", module: "services", fallbackModule: "produits" },
   { to: "/categories", titre: "Catégories", module: "categories", fallbackModule: "produits" },
   { to: "/devis", titre: "Devis", module: "devis" },
   { to: "/commandes", titre: "Commandes", module: "commandes" },
