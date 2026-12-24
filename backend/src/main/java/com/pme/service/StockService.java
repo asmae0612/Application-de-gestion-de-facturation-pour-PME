@@ -36,7 +36,7 @@ public class StockService {
     // Appelé par le controller : une transaction + une trace d'audit
     public MouvementStock enregistrer(MouvementStock m, Integer userId) {
         MouvementStock saved = Transaction.run(ds, conn -> enregistrer(conn, m));
-        audit.log(userId, "MOUVEMENT_STOCK", "produit", saved.getProduitId(),
+        audit.log(userId, "MOUVEMENT_STOCK", "PRODUIT", saved.getProduitId(),
                 saved.getNature() + " " + saved.getQuantite());
         return saved;
     }
