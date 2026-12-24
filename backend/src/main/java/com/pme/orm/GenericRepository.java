@@ -73,6 +73,7 @@ public class GenericRepository<T, ID> {
         } catch (SQLException e) {
             throw new RepositoryException("Erreur de connexion (" + table + ")", e);
         }
+
     }
 
     public boolean deleteById(ID id) {

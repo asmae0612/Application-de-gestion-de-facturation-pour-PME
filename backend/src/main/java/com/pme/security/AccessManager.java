@@ -13,6 +13,7 @@ public class AccessManager {
         this.jwt = jwt;
     }
 
+    // Appelé avant chaque requête /api/*
     public void check(Context ctx) {
         String path = ctx.path();
         if (ctx.method() == HandlerType.OPTIONS) return;
@@ -38,12 +39,17 @@ public class AccessManager {
         }
         ctx.attribute("role", role);
 
+        ctx.attribute("userId", Integer.valueOf(claims.getSubject()));
+        ctx.attribute("role", role);
+
+        // Règles par rôle
         boolean ecriture = ctx.method() != HandlerType.GET;
         boolean admin = "ADMIN".equals(role);
         boolean commercial = "RESPONSABLE_COMMERCIAL".equals(role);
         boolean agent = "AGENT_FACTURATION".equals(role);
         boolean financier = "GESTIONNAIRE_FINANCIER".equals(role);
 
+        // Clients, stock, devis, produits, commandes (et livraisons) : écriture admin + commercial
         if (ecriture && (path.startsWith("/api/clients")
                 || path.startsWith("/api/stock")
                 || path.startsWith("/api/devis")
@@ -52,18 +58,22 @@ public class AccessManager {
                 || path.startsWith("/api/categories")
                 || path.startsWith("/api/commandes")
                 || path.startsWith("/api/prestations"))
+                || path.startsWith("/api/commandes"))
                 && !admin && !commercial) {
             throw new AppException(403, "Acces refuse");
         }
 
+        // Audit : admin seulement (même en lecture)
         if (path.startsWith("/api/audit") && !admin) {
             throw new AppException(403, "Acces refuse");
         }
 
+        // Utilisateurs : admin seulement
         if (path.startsWith("/api/utilisateurs") && !admin) {
             throw new AppException(403, "Acces refuse");
         }
 
+        // Factures : création, validation, modification
         if (ecriture && path.startsWith("/api/factures") && !admin && !agent && !financier) {
             throw new AppException(403, "Acces refuse");
         }
@@ -78,6 +88,13 @@ public class AccessManager {
         }
         // Paiements : écriture réservée au gestionnaire financier et à l'admin
         if (ecriture && path.startsWith("/api/paiements") && !admin && !financier) {
+            throw new AppException(403, "Acces refuse");
+        }
+        // Litiges : ouverture, changement d'état, pièces
+        if (ecriture && path.startsWith("/api/litiges") && !admin && !financier) {
+            throw new AppException(403, "Acces refuse");
+        }
+        if (ecriture && path.startsWith("/api/relances") && !admin && !financier) {
             throw new AppException(403, "Acces refuse");
         }
     }
