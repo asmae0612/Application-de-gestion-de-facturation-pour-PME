@@ -1,62 +1,28 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-@Table(name = "client")
 public class Client {
 
-    @Id
-    @Column(name = "id")
     private Integer id;
-
-    @Column(name = "code")
     private String code;
-
-    @Column(name = "type")
     private String type;
-
-    @Column(name = "nom")
     private String nom;
-
-    @Column(name = "prenom")
     private String prenom;
-
-    @Column(name = "email")
     private String email;
-
-    @Column(name = "telephone")
     private String telephone;
-
-    @Column(name = "adresse")
     private String adresse;
-
-    @Column(name = "ville")
     private String ville;
-
-    @Column(name = "pays")
     private String pays = "Maroc";
-
-    @Column(name = "ice")
     private String ice;
-
-    @Column(name = "delai_paiement")
     private Integer delaiPaiement = 30;
-
-    @Column(name = "remise")
     private BigDecimal remise = BigDecimal.ZERO;
-
-    @Column(name = "plafond_encours")
     private BigDecimal plafondEncours;
-
-    @Column(name = "actif")
     private Boolean actif = true;
-
-    @Column(name = "created_at")
     private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+    private Integer grilleTarifaireId;
 
     public Client() {
     }
@@ -187,5 +153,21 @@ public class Client {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(LocalDateTime updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+
+    public Integer getGrilleTarifaireId() {
+        return grilleTarifaireId;
+    }
+
+    public void setGrilleTarifaireId(Integer grilleTarifaireId) {
+        this.grilleTarifaireId = grilleTarifaireId;
     }
 }
