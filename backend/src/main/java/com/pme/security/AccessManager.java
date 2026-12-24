@@ -62,6 +62,12 @@ public class AccessManager {
             throw new AppException(403, "Acces refuse");
         }
 
+        // Fournisseurs et dépenses : écriture réservée au gestionnaire financier et à l'admin
+        if (ecriture && (path.startsWith("/api/fournisseurs") || path.startsWith("/api/depenses"))
+                && !admin && !financier) {
+            throw new AppException(403, "Acces refuse");
+        }
+
         // Rapports financiers : admin, financier et commercial
         if (path.startsWith("/api/rapports") && !admin && !financier && !commercial) {
             throw new AppException(403, "Acces refuse");
