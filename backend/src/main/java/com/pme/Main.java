@@ -4,6 +4,13 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.pme.controller.RapportController;
+import com.pme.rapport.ChiffreAffairesRapport;
+import com.pme.rapport.FacturesEnRetardRapport;
+import com.pme.rapport.IndicateursRapport;
+import com.pme.rapport.MeilleursClientsRapport;
+import com.pme.rapport.RapportService;
+import java.util.List;
 import com.pme.config.Database;
 import com.pme.controller.AdresseClientController;
 import com.pme.controller.AuditController;
@@ -232,6 +239,9 @@ public class Main {
         new PaiementController(paiementService).register(app);
         new DepenseController(depenseService).register(app);
         new RelanceController(relanceService).register(app);
+        new RapportController(new RapportService(ds, List.of(
+                new IndicateursRapport(), new ChiffreAffairesRapport(),
+                new MeilleursClientsRapport(), new FacturesEnRetardRapport()))).register(app);
         new AvoirController(new AvoirService(ds, auditService), factureService).register(app);
 
         app.start(7070);

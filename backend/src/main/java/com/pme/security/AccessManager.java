@@ -62,6 +62,11 @@ public class AccessManager {
             throw new AppException(403, "Acces refuse");
         }
 
+        // Rapports financiers : admin, financier et commercial
+        if (path.startsWith("/api/rapports") && !admin && !financier && !commercial) {
+            throw new AppException(403, "Acces refuse");
+        }
+
         if (path.startsWith("/api/audit") && !admin) {
             throw new AppException(403, "Acces refuse");
         }

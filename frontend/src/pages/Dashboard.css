@@ -1,0 +1,14 @@
+.tb-entete p { margin: -12px 0 20px; color: #52514e; }
+.tb-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.tb-carte { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 18px; min-width: 0; }
+.tb-carte h3 { margin: 0 0 14px; font-size: 15px; }
+.tb-kpi small { display: block; color: #52514e; font-size: 13px; }
+.tb-kpi strong { display: block; margin-top: 8px; font-size: 24px; color: #0b0b0b; }
+.tb-kpi span { display: block; margin-top: 4px; font-size: 12px; color: #52514e; }
+.tb-graphes { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.tb-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tb-table th, .tb-table td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
+.tb-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tb-badge { background: #fdecec; color: #991b1b; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
+.tb-vide { color: #6b7280; margin: 0; }
+details summary { cursor: pointer; font-size: 13px; color: #52514e; margin-top: 8px; }

@@ -1,19 +1,144 @@
-import { infoRole } from "../roles";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LabelList } from "recharts";
+import { api } from "../api/client";
+import { getRole, infoRole } from "../roles";
+import "./Dashboard.css";
+
+// Mêmes rôles que la règle /api/rapports du backend
+const ROLES_RAPPORTS = ["ADMIN", "GESTIONNAIRE_FINANCIER", "RESPONSABLE_COMMERCIAL"];
+
+const BLEU = "#2a78d6";
+const nombre = (v) => Number(v ?? 0).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+const dh = (v) => `${nombre(v)} DH`;
+const court = (v) => Number(v).toLocaleString("fr-FR", { notation: "compact" });
+const nomMois = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
+
+const useRapport = (code) =>
+  useQuery({ queryKey: ["rapports", code], queryFn: () => api(`/api/rapports/${code}`), refetchOnMount: "always" });
+
+function Kpi({ titre, valeur, detail }) {
+  return (
+    <div className="tb-carte tb-kpi">
+      <small>{titre}</small>
+      <strong>{valeur}</strong>
+      {detail && <span>{detail}</span>}
+    </div>
+  );
+}
+
+function Rapports() {
+  const indicateurs = useRapport("indicateurs");
+  const ca = useRapport("chiffre-affaires");
+  const clients = useRapport("meilleurs-clients");
+  const retards = useRapport("factures-en-retard");
+
+  const requetes = [indicateurs, ca, clients, retards];
+  if (requetes.some((r) => r.isLoading)) return <p>Chargement...</p>;
+  const echec = requetes.find((r) => r.error);
+  if (echec) return <p style={{ color: "red" }}>{echec.error.message}</p>;
+
+  const k = indicateurs.data;
+  const mois = ca.data.map((m) => ({ nom: nomMois(m.mois), montant: Number(m.montant) }));
+  const top = clients.data.map((c) => ({ nom: c.nom, montant: Number(c.montant) }));
+
+  return (
+    <>
+      <div className="tb-kpis">
+        <Kpi titre="Chiffre d'affaires du mois" valeur={dh(k.caMois)} detail="HT, avoirs déduits" />
+        <Kpi titre="Encaissé ce mois" valeur={dh(k.encaisseMois)} detail="Paiements reçus" />
+        <Kpi titre="Reste à encaisser" valeur={dh(k.resteAEncaisser)} detail="TTC, factures ouvertes" />
+        <Kpi titre="En retard" valeur={dh(k.montantEnRetard)} detail={`${k.facturesEnRetard} facture(s) échue(s)`} />
+      </div>
+
+      <div className="tb-graphes">
+        <div className="tb-carte">
+          <h3>Chiffre d'affaires HT — 12 derniers mois (DH)</h3>
+          <ResponsiveContainer width="100%" height={260}>
+            <BarChart data={mois} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke="#eee" />
+              <XAxis dataKey="nom" tick={{ fontSize: 11 }} tickLine={false} />
+              <YAxis tickFormatter={court} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} width={48} />
+              <Tooltip formatter={(v) => [dh(v), "CA HT"]} cursor={{ fill: "#f3f4f6" }} />
+              <Bar dataKey="montant" fill={BLEU} radius={[4, 4, 0, 0]} maxBarSize={28} />
+            </BarChart>
+          </ResponsiveContainer>
+          <details>
+            <summary>Voir le tableau</summary>
+            <table className="tb-table">
+              <tbody>
+                {mois.map((m) => (
+                  <tr key={m.nom}><td>{m.nom}</td><td className="num">{dh(m.montant)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </div>
+
+        <div className="tb-carte">
+          <h3>Meilleurs clients — CA HT sur 12 mois (DH)</h3>
+          {top.length === 0 ? (
+            <p className="tb-vide">Aucune vente sur la période.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={top} layout="vertical" margin={{ top: 0, right: 80, left: 0, bottom: 0 }}>
+                <XAxis type="number" hide />
+                <YAxis type="category" dataKey="nom" width={130} tick={{ fontSize: 12 }} axisLine={false} tickLine={false} />
+                <Tooltip formatter={(v) => [dh(v), "CA HT"]} cursor={{ fill: "#f3f4f6" }} />
+                <Bar dataKey="montant" fill={BLEU} radius={[0, 4, 4, 0]} maxBarSize={22}>
+                  <LabelList dataKey="montant" position="right" formatter={nombre} style={{ fontSize: 12, fill: "#52514e" }} />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </div>
+
+      <div className="tb-carte">
+        <h3>Factures en retard</h3>
+        {retards.data.length === 0 ? (
+          <p className="tb-vide">Aucune facture en retard.</p>
+        ) : (
+          <table className="tb-table">
+            <thead>
+              <tr><th>Facture</th><th>Client</th><th>Échéance</th><th>Retard</th><th className="num">Reste à payer</th></tr>
+            </thead>
+            <tbody>
+              {retards.data.map((f) => (
+                <tr key={f.id}>
+                  <td>{f.numero}</td>
+                  <td>{f.client}</td>
+                  <td>{new Date(`${f.echeance}T00:00:00`).toLocaleDateString("fr-FR")}</td>
+                  <td><span className="tb-badge">{f.joursRetard} j</span></td>
+                  <td className="num">{dh(f.reste)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {getRole() !== "RESPONSABLE_COMMERCIAL" && <p><Link to="/relances">Aller aux relances →</Link></p>}
+      </div>
+    </>
+  );
+}
 
 export default function Dashboard() {
   const info = infoRole();
   return (
     <>
-      <h1>Tableau de bord</h1>
-      {info ? (
-        <div style={{ padding: 15, border: "1px solid #ccc", maxWidth: 520 }}>
-          <h3>Votre rôle : {info.libelle}</h3>
+      <div className="tb-entete">
+        <h1>Tableau de bord</h1>
+        <p>Bonjour {localStorage.getItem("nom")} — {info?.libelle}</p>
+      </div>
+      {ROLES_RAPPORTS.includes(getRole()) ? (
+        <Rapports />
+      ) : (
+        <div className="tb-carte" style={{ maxWidth: 520 }}>
+          <h3>Vos responsabilités</h3>
           <ul>
-            {(info.responsabilites || []).map((r) => <li key={r}>{r}</li>)}
+            {(info?.responsabilites || []).map((r) => <li key={r}>{r}</li>)}
           </ul>
         </div>
-      ) : (
-        <p>Bienvenue.</p>
       )}
     </>
   );
