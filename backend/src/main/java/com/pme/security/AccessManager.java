@@ -30,12 +30,18 @@ public class AccessManager {
             throw new AppException(401, "Token invalide ou expire");
         }
 
-        String role = claims.get("role", String.class);
+        String subject = claims.getSubject();
+        if (subject == null || subject.isBlank()) {
+            throw new AppException(401, "Subject token invalide");
+        }
+
         try {
-            ctx.attribute("userId", Integer.valueOf(claims.getSubject()));
+            ctx.attribute("userId", Integer.valueOf(subject));
         } catch (NumberFormatException e) {
             throw new AppException(401, "Subject token invalide");
         }
+
+        String role = claims.get("role", String.class);
         ctx.attribute("role", role);
 
         boolean ecriture = ctx.method() != HandlerType.GET;
@@ -76,6 +82,7 @@ public class AccessManager {
         if (ecriture && path.startsWith("/api/relances") && !admin && !financier) {
             throw new AppException(403, "Acces refuse");
         }
+
         // Paiements : écriture réservée au gestionnaire financier et à l'admin
         if (ecriture && path.startsWith("/api/paiements") && !admin && !financier) {
             throw new AppException(403, "Acces refuse");

@@ -1,0 +1,108 @@
+@startuml
+title Diagramme de classes - Application de facturation PME
+skinparam classAttributeIconSize 0
+hide empty members
+left to right direction
+
+class Client {
+  - code : String
+  - nom : String
+  - type : TypeClient
+  - plafondEncours : BigDecimal
+}
+class Produit {
+  - code : String
+  - prixVente : BigDecimal
+  - quantiteStock : int
+  - seuilAlerte : int
+}
+class MouvementStock {
+  - nature : NatureMouvement
+  - quantite : int
+}
+class Devis {
+  - numero : String
+  - dateValidite : LocalDate
+}
+class Commande {
+  - numero : String
+  - etat : String
+}
+class BonLivraison {
+  - numero : String
+  - dateLivraison : LocalDate
+}
+class Facture {
+  - numero : String
+  - type : TypeFacture
+  - dateEcheance : LocalDate
+  - etat : EtatFacture
+  + resteAPayer() : BigDecimal
+}
+class Paiement {
+  - montant : BigDecimal
+  - mode : ModePaiement
+}
+class Relance {
+  - niveau : int
+  - dateRelance : LocalDate
+}
+class Litige {
+  - description : String
+  - etat : String
+}
+class Utilisateur {
+  - username : String
+  - role : String
+}
+class JournalAudit {
+  - action : String
+  - dateAction : LocalDateTime
+}
+
+enum TypeClient {
+  PARTICULIER
+  PROFESSIONNEL
+}
+enum EtatFacture {
+  NON_PAYEE
+  PARTIELLEMENT_PAYEE
+  PAYEE
+  EN_RETARD
+}
+enum TypeFacture {
+  FACTURE
+  AVOIR
+}
+enum ModePaiement {
+  ESPECES
+  VIREMENT
+  CHEQUE
+  ELECTRONIQUE
+}
+enum NatureMouvement {
+  ENTREE
+  SORTIE
+  RETOUR
+  AJUSTEMENT
+}
+
+Client "1" -- "*" Devis
+Client "1" -- "*" Commande
+Client "1" -- "*" Paiement
+Devis "0..1" -- "0..1" Commande
+Commande "1" -- "*" BonLivraison
+Commande "1" -- "*" Facture
+Produit "1" -- "*" MouvementStock
+Commande "*" -- "*" Produit
+Facture "1" -- "*" Relance
+Facture "1" -- "*" Litige
+Paiement "*" -- "*" Facture
+Utilisateur "1" -- "*" JournalAudit
+
+Client --> TypeClient
+Facture --> EtatFacture
+Facture --> TypeFacture
+Paiement --> ModePaiement
+MouvementStock --> NatureMouvement
+@enduml
