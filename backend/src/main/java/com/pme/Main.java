@@ -94,7 +94,6 @@ import com.pme.service.PaiementService;
 import com.pme.service.PrestationService;
 import com.pme.service.ProduitService;
 import com.pme.service.RelanceService;
-import com.pme.service.RetardScheduler;
 import com.pme.service.ServiceService;
 import com.pme.service.StockService;
 import com.pme.service.UtilisateurService;
@@ -175,7 +174,8 @@ public class Main {
         FournisseurService fournisseurService = new FournisseurService(fournisseurRepository, auditService);
         DepenseService depenseService = new DepenseService(depenseRepository, auditService);
 
-        ClientService clientService = new ClientService(clientRepository, contactClientRepository, ds);
+        ClientService clientService = new ClientService(
+                clientRepository, contactClientRepository, adresseClientRepository, ds);
         AdresseClientService adresseClientService = new AdresseClientService(
                 adresseClientRepository, clientRepository, auditService);
         ContactClientService contactClientService = new ContactClientService(
@@ -246,10 +246,6 @@ public class Main {
                 new IndicateursRapport(), new ChiffreAffairesRapport(),
                 new MeilleursClientsRapport(), new FacturesEnRetardRapport()))).register(app);
         new AvoirController(new AvoirService(ds, auditService), factureService).register(app);
-
-        // RELANCES_AUTO=false : marque les retards sans envoyer d'e-mails
-        boolean envoiActif = !"false".equalsIgnoreCase(System.getenv("RELANCES_AUTO"));
-        new RetardScheduler(ds, relanceService, auditService, envoiActif).demarrer();
 
         app.start(7070);
     }

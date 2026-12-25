@@ -5,6 +5,7 @@ import com.pme.domain.CommandeLigne;
 import com.pme.domain.Facture;
 import com.pme.domain.FactureLigne;
 import com.pme.exception.AppException;
+import com.pme.exception.RepositoryException;
 import com.pme.repository.CommandeLigneRepository;
 import com.pme.repository.CommandeRepository;
 import com.pme.repository.FactureLigneRepository;
@@ -14,6 +15,8 @@ import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -42,6 +45,7 @@ public class FactureService {
     }
 
     public List<Facture> findAll(String statut, Integer clientId) {
+        synchroniserRetards();
         List<Facture> res = (statut != null && !statut.isBlank())
                 ? factureRepo.findByStatut(statut)
                 : factureRepo.findAll();
@@ -59,6 +63,7 @@ public class FactureService {
     }
 
     public List<Facture> creances() {
+        synchroniserRetards();
         return factureRepo.findCreances();
     }
 
@@ -187,6 +192,30 @@ public class FactureService {
         f.setMontantTva(tva);
         f.setMontantTtc(ht.add(tva));
         f.setLignes(enregistrees);
+    }
+
+    public int synchroniserRetards() {
+        String sql = """
+                UPDATE facture SET statut = 'EN_RETARD', updated_at = now()
+                WHERE type = 'FACTURE'
+                  AND statut IN ('VALIDEE', 'PARTIELLEMENT_PAYEE')
+                  AND date_echeance < CURRENT_DATE
+                  AND total_ttc - montant_paye - montant_avoir > 0
+                RETURNING id, numero
+                """;
+        try (Connection conn = ds.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            int total = 0;
+            while (rs.next()) {
+                audit(null, "RETARD", rs.getInt("id"),
+                        "Facture " + rs.getString("numero") + " passée EN_RETARD");
+                total++;
+            }
+            return total;
+        } catch (SQLException e) {
+            throw new RepositoryException("Erreur de mise à jour des retards", e);
+        }
     }
 
     private void audit(Integer userId, String action, Integer id, String message) {

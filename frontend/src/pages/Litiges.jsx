@@ -5,22 +5,49 @@ import { api } from "../api/client";
 
 const API_BASE = "http://localhost:7070";
 
+const STATUTS_LITIGE = [
+  "OUVERT",
+  "EN_COURS",
+  "EN_ATTENTE_CLIENT",
+  "RESOLU",
+  "CLOS",
+];
+
+const SITUATIONS_LITIGE = [
+  {
+    value: "LIVRAISON_NON_CONFORME",
+    label: "Livraison non conforme ou abîmée",
+    descriptionDefault: "Produit cassé, incomplet ou différent de la facture.",
+  },
+  {
+    value: "DESACCORD_MONTANT",
+    label: "Désaccord sur le montant facturé",
+    descriptionDefault: "Contestation du prix, d'une remise manquante ou du reste à payer.",
+  },
+];
+
+const DECISIONS_LITIGE = [
+  { value: "", label: "-- Décision (optionnel) --" },
+  { value: "AVOIR_EMIS", label: "Avoir émis" },
+  { value: "PAIEMENT_EXIGE", label: "Paiement exigé" },
+  { value: "REJETE", label: "Rejeté" },
+];
+
 export default function Litiges() {
   const queryClient = useQueryClient();
 
   const [factureId, setFactureId] = useState("");
   const [clientId, setClientId] = useState("");
-  const [motif, setMotif] = useState("");
+  const [motif, setMotif] = useState(SITUATIONS_LITIGE[0].label);
   const [description, setDescription] = useState("");
   const [montantConteste, setMontantConteste] = useState("");
 
   const [selectedId, setSelectedId] = useState(null);
 
-  const [nouvelEtat, setNouvelEtat] = useState("EN_COURS_ANALYSE");
+  const [nouvelEtat, setNouvelEtat] = useState("EN_COURS");
   const [decision, setDecision] = useState("");
   const [commentaireStatut, setCommentaireStatut] = useState("");
 
-  const [texteCommentaire, setTexteCommentaire] = useState("");
   const [fichier, setFichier] = useState(null);
 
   const [erreur, setErreur] = useState("");
@@ -34,6 +61,18 @@ export default function Litiges() {
   const detailQ = useQuery({
     queryKey: ["litige", selectedId],
     queryFn: () => api(`/api/litiges/${selectedId}`),
+    enabled: Boolean(selectedId),
+  });
+
+  const historiqueQ = useQuery({
+    queryKey: ["litige-historique", selectedId],
+    queryFn: () => api(`/api/litiges/${selectedId}/historique`),
+    enabled: Boolean(selectedId),
+  });
+
+  const piecesQ = useQuery({
+    queryKey: ["litige-pieces", selectedId],
+    queryFn: () => api(`/api/litiges/${selectedId}/pieces`),
     enabled: Boolean(selectedId),
   });
 
@@ -78,10 +117,21 @@ export default function Litiges() {
     }
   }
 
+  function handleSituationChange(nouveauLabel) {
+    setMotif(nouveauLabel);
+    const sit = SITUATIONS_LITIGE.find((s) => s.label === nouveauLabel);
+    if (sit && !description.trim()) {
+      setDescription(sit.descriptionDefault);
+    }
+  }
+
   function rafraichir() {
     queryClient.invalidateQueries({ queryKey: ["litiges"] });
+    queryClient.invalidateQueries({ queryKey: ["factures"] });
     if (selectedId) {
       queryClient.invalidateQueries({ queryKey: ["litige", selectedId] });
+      queryClient.invalidateQueries({ queryKey: ["litige-historique", selectedId] });
+      queryClient.invalidateQueries({ queryKey: ["litige-pieces", selectedId] });
     }
   }
 
@@ -102,7 +152,7 @@ export default function Litiges() {
     onSuccess: (created) => {
       setFactureId("");
       setClientId("");
-      setMotif("");
+      setMotif(SITUATIONS_LITIGE[0].label);
       setDescription("");
       setMontantConteste("");
       setErreur("");
@@ -126,27 +176,9 @@ export default function Litiges() {
         },
       }),
     onSuccess: () => {
-      setDecision("");
       setCommentaireStatut("");
       setErreur("");
       setMessage("Statut et décision mis à jour");
-      rafraichir();
-    },
-    onError: (e) => setErreur(e.message),
-  });
-
-  const ajouterCommentaire = useMutation({
-    mutationFn: () =>
-      api(`/api/litiges/${selectedId}/commentaires`, {
-        method: "POST",
-        body: {
-          texte: texteCommentaire.trim(),
-        },
-      }),
-    onSuccess: () => {
-      setTexteCommentaire("");
-      setErreur("");
-      setMessage("Commentaire ajouté");
       rafraichir();
     },
     onError: (e) => setErreur(e.message),
@@ -219,7 +251,9 @@ export default function Litiges() {
       <button
         onClick={() => {
           setSelectedId(l.id);
-          if (l.statut) setNouvelEtat(l.statut);
+          setNouvelEtat(l.statut || "EN_COURS");
+          setDecision(l.decision ?? "");
+          setCommentaireStatut("");
           setErreur("");
           setMessage("");
         }}
@@ -230,6 +264,9 @@ export default function Litiges() {
   }));
 
   const detail = detailQ.data ?? litigesQ.data?.find((l) => l.id === selectedId);
+  const decisionConnue = DECISIONS_LITIGE.some((d) => d.value === (detail?.decision ?? ""));
+  const piecesItems = piecesQ.data ?? detail?.pieces ?? [];
+  const historiqueItems = historiqueQ.data ?? detail?.historique ?? [];
 
   return (
     <>
@@ -265,12 +302,13 @@ export default function Litiges() {
             </option>
           ))}
         </select>{" "}
-        <input
-          type="text"
-          placeholder="Motif"
-          value={motif}
-          onChange={(e) => setMotif(e.target.value)}
-        />{" "}
+        <select value={motif} onChange={(e) => handleSituationChange(e.target.value)}>
+          {SITUATIONS_LITIGE.map((s) => (
+            <option key={s.value} value={s.label}>
+              {s.label}
+            </option>
+          ))}
+        </select>{" "}
         <input
           type="number"
           step="0.01"
@@ -330,17 +368,22 @@ export default function Litiges() {
           <div style={{ marginBottom: 16 }}>
             <h4>Mettre à jour le statut / Décision</h4>
             <select value={nouvelEtat} onChange={(e) => setNouvelEtat(e.target.value)}>
-              <option value="OUVERT">OUVERT</option>
-              <option value="EN_COURS_ANALYSE">EN_COURS_ANALYSE</option>
-              <option value="RESOLU">RESOLU</option>
-              <option value="CLOS">CLOS</option>
+              {STATUTS_LITIGE.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
             </select>{" "}
-            <input
-              type="text"
-              placeholder="Décision (ex. PAIEMENT_EXIGE, AVOIR...)"
-              value={decision}
-              onChange={(e) => setDecision(e.target.value)}
-            />{" "}
+            <select value={decision} onChange={(e) => setDecision(e.target.value)}>
+              {DECISIONS_LITIGE.map((d) => (
+                <option key={d.value} value={d.value}>
+                  {d.label}
+                </option>
+              ))}
+              {detail.decision && !decisionConnue && (
+                <option value={detail.decision}>{detail.decision}</option>
+              )}
+            </select>{" "}
             <input
               type="text"
               placeholder="Commentaire"
@@ -353,23 +396,6 @@ export default function Litiges() {
               disabled={mettreAJourStatut.isPending}
             >
               Enregistrer
-            </button>
-          </div>
-
-          <div style={{ marginBottom: 16 }}>
-            <h4>Ajouter un commentaire</h4>
-            <input
-              type="text"
-              placeholder="Écrire un commentaire..."
-              value={texteCommentaire}
-              onChange={(e) => setTexteCommentaire(e.target.value)}
-              style={{ width: 320 }}
-            />{" "}
-            <button
-              onClick={() => ajouterCommentaire.mutate()}
-              disabled={!texteCommentaire.trim() || ajouterCommentaire.isPending}
-            >
-              Ajouter le commentaire
             </button>
           </div>
 
@@ -389,36 +415,52 @@ export default function Litiges() {
               </button>
             </div>
 
-            <ul>
-              {(detail.pieces ?? []).map((p, i) => (
-                <li key={p.id ?? i} style={{ marginBottom: 4 }}>
-                  {p.nomFichier} {p.chemin ? `(${p.chemin})` : ""}{" "}
-                  {p.id && (
-                    <button onClick={() => telechargerPiece(detail.id, p)}>
-                      Télécharger
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            {piecesQ.isLoading ? (
+              <p>Chargement des pièces...</p>
+            ) : (
+              <ul>
+                {piecesItems.map((p, i) => (
+                  <li key={p.id ?? i} style={{ marginBottom: 4 }}>
+                    {p.nomFichier} {p.chemin ? `(${p.chemin})` : ""}{" "}
+                    {p.id && (
+                      <button onClick={() => telechargerPiece(detail.id, p)}>
+                        Télécharger
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div>
             <h4>Historique</h4>
-            <ul>
-              {(detail.historique ?? []).map((h, i) => (
-                <li key={h.id ?? i}>
-                  [{h.dateAction ?? ""}]{" "}
-                  {(h.ancienStatut ?? h.ancienEtat) || (h.nouveauStatut ?? h.nouvelEtat)
-                    ? `${h.ancienStatut ?? h.ancienEtat ?? "-"} → ${
-                        h.nouveauStatut ?? h.nouvelEtat ?? "-"
-                      }`
-                    : "Action"}
-                  {h.decision ? ` | Décision : ${h.decision}` : ""}
-                  {h.commentaire ? ` — ${h.commentaire}` : ""}
-                </li>
-              ))}
-            </ul>
+            {historiqueQ.isLoading ? (
+              <p>Chargement de l&apos;historique...</p>
+            ) : historiqueQ.error ? (
+              <p style={{ color: "red" }}>{historiqueQ.error.message}</p>
+            ) : historiqueItems.length === 0 ? (
+              <p style={{ color: "#666" }}>Aucune entrée d&apos;historique pour le moment.</p>
+            ) : (
+              <ul>
+                {historiqueItems.map((h, i) => {
+                  const date =
+                    h.dateAction ?? h.date_action ?? h.createdAt ?? h.dateCreation ?? "";
+                  const avant = h.ancienStatut ?? h.ancienEtat ?? h.ancien_statut;
+                  const apres = h.nouveauStatut ?? h.nouvelEtat ?? h.nouveau_statut;
+                  const texte = h.commentaire ?? h.texte ?? h.message;
+
+                  return (
+                    <li key={h.id ?? i}>
+                      {date ? `[${date}] ` : ""}
+                      {avant || apres ? `${avant ?? "-"} → ${apres ?? "-"}` : "Action"}
+                      {h.decision ? ` | Décision : ${h.decision}` : ""}
+                      {texte ? ` — ${texte}` : ""}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </div>
       )}

@@ -3,6 +3,8 @@ package com.pme.controller;
 import com.pme.service.FactureService;
 import io.javalin.Javalin;
 
+import java.util.Map;
+
 public class FactureController {
 
     private final FactureService service;
@@ -12,8 +14,10 @@ public class FactureController {
     }
 
     public void register(Javalin app) {
-        // "creances" AVANT "{id}", sinon Javalin prendrait "creances" pour un id
         app.get("/api/factures/creances", ctx -> ctx.json(service.creances()));
+
+        app.post("/api/factures/synchroniser-retards", ctx ->
+                ctx.json(Map.of("misesAJour", service.synchroniserRetards())));
 
         app.get("/api/factures", ctx -> {
             String statut = ctx.queryParam("statut");
@@ -28,7 +32,6 @@ public class FactureController {
             ctx.json(service.findById(id));
         });
 
-        // Crée un brouillon depuis une commande livrée. Option : ?delaiJours=30
         app.post("/api/factures/depuis-commande/{commandeId}", ctx -> {
             int commandeId = Integer.parseInt(ctx.pathParam("commandeId"));
             String delaiParam = ctx.queryParam("delaiJours");
@@ -38,7 +41,6 @@ public class FactureController {
             ctx.status(201).json(service.creerDepuisCommande(commandeId, delai, userId));
         });
 
-        // Valide la facture : elle est alors verrouillée
         app.post("/api/factures/{id}/valider", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             Integer userId = extractUserId(ctx);

@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
+import StatusBadge from "../components/StatusBadge";
 import { api } from "../api/client";
 import { peutEcrire } from "../roles";
 
-const VIDE = {
+const FORM_INITIAL = {
   type: "PARTICULIER",
   nom: "",
   prenom: "",
@@ -17,148 +18,107 @@ const VIDE = {
   delaiPaiement: 30,
   remise: 0,
   plafondEncours: "",
+  actif: true,
 };
 
-const CONTACT_VIDE = {
+const CONTACT_INITIAL = {
   nom: "",
   prenom: "",
   fonction: "",
   email: "",
   telephone: "",
-  principal: false,
+  principal: true,
 };
 
-const ADRESSE_VIDE = {
+const ADRESSE_INITIAL = {
   type: "FACTURATION",
   libelle: "",
   rue: "",
-  ville: "",
   codePostal: "",
+  ville: "",
   pays: "Maroc",
-  parDefaut: false,
+  parDefaut: true,
 };
 
-function toSafeNumber(val, fallback) {
-  const n = Number(val);
-  return Number.isFinite(n) ? n : fallback;
-}
+const formatDH = (v) =>
+  `${Number(v ?? 0).toLocaleString("fr-FR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} DH`;
 
 export default function Clients() {
   const queryClient = useQueryClient();
   const ecriture = peutEcrire("clients");
 
+  // null = fermé ; {} sans id = création ; objet avec id = modification
+  const [form, setForm] = useState(null);
   const [recherche, setRecherche] = useState("");
-  const [form, setForm] = useState(VIDE);
-  const [editId, setEditId] = useState(null);
-  const [ouvert, setOuvert] = useState(false);
-
-  // Bloc unique partagé pour Historique / Contacts / Adresses
-  const [clientActif, setClientActif] = useState(null);
-  const [ongletActif, setOngletActif] = useState(null); // "historique" | "contacts" | "adresses" | null
-
-  const [contactForm, setContactForm] = useState(CONTACT_VIDE);
-  const [editContactId, setEditContactId] = useState(null);
-  const [adresseForm, setAdresseForm] = useState(ADRESSE_VIDE);
-
-  const [erreur, setErreur] = useState("");
+  const [clientSelectionne, setClientSelectionne] = useState(null);
+  const [onglet, setOnglet] = useState("HISTORIQUE");
+  const [contactForm, setContactForm] = useState(CONTACT_INITIAL);
+  const [adresseForm, setAdresseForm] = useState(ADRESSE_INITIAL);
   const [message, setMessage] = useState("");
+  const [erreur, setErreur] = useState("");
 
-  const activeClientId = clientActif?.id ?? null;
+  const clientId = clientSelectionne?.id ?? null;
 
   const { data = [], isLoading, error } = useQuery({
     queryKey: ["clients"],
     queryFn: () => api("/api/clients"),
   });
 
-  const {
-    data: contacts = [],
-    isLoading: loadingContacts,
-    error: errorContacts,
-  } = useQuery({
-    queryKey: ["client-contacts", activeClientId],
-    queryFn: () => api(`/api/clients/${activeClientId}/contacts`),
-    enabled: Boolean(activeClientId) && ongletActif === "contacts",
+  const historiqueQ = useQuery({
+    queryKey: ["client-historique", clientId],
+    queryFn: () => api(`/api/clients/${clientId}/historique`),
+    enabled: clientId !== null && onglet === "HISTORIQUE",
   });
 
-  const {
-    data: adresses = [],
-    isLoading: loadingAdresses,
-    error: errorAdresses,
-  } = useQuery({
-    queryKey: ["client-adresses", activeClientId],
-    queryFn: () => api(`/api/clients/${activeClientId}/adresses`),
-    enabled: Boolean(activeClientId) && ongletActif === "adresses",
+  const contactsQ = useQuery({
+    queryKey: ["client-contacts", clientId],
+    queryFn: () => api(`/api/clients/${clientId}/contacts`),
+    enabled: clientId !== null && onglet === "CONTACTS",
   });
 
-  const {
-    data: historique,
-    isLoading: loadingHistorique,
-    error: errorHistorique,
-  } = useQuery({
-    queryKey: ["client-historique", activeClientId],
-    queryFn: () => api(`/api/clients/${activeClientId}/historique`),
-    enabled: Boolean(activeClientId) && ongletActif === "historique",
+  const adressesQ = useQuery({
+    queryKey: ["client-adresses", clientId],
+    queryFn: () => api(`/api/clients/${clientId}/adresses`),
+    enabled: clientId !== null && onglet === "ADRESSES",
   });
 
-  function fermer() {
-    setForm(VIDE);
-    setEditId(null);
-    setOuvert(false);
-  }
+  useEffect(() => {
+    if (!form && !clientSelectionne) return;
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        setForm(null);
+        setClientSelectionne(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [form, clientSelectionne]);
 
-  function ouvrirCreation() {
-    setErreur("");
-    setMessage("");
-    setForm(VIDE);
-    setEditId(null);
-    setOuvert(true);
-  }
-
-  function resetContactForm() {
-    setContactForm(CONTACT_VIDE);
-    setEditContactId(null);
-  }
-
-  function resetAdresseForm() {
-    setAdresseForm(ADRESSE_VIDE);
-  }
-
-  function ouvrirBloc(client, onglet) {
-    setClientActif(client);
-    setOngletActif(onglet);
-    resetContactForm();
-    resetAdresseForm();
-    setErreur("");
-    setMessage("");
-  }
-
-  function fermerBloc() {
-    setClientActif(null);
-    setOngletActif(null);
-    resetContactForm();
-    resetAdresseForm();
+  function invaliderClient(id) {
+    queryClient.invalidateQueries({ queryKey: ["clients"] });
+    queryClient.invalidateQueries({ queryKey: ["audit"] });
+    if (id != null) {
+      queryClient.invalidateQueries({ queryKey: ["client-historique", id] });
+      queryClient.invalidateQueries({ queryKey: ["client-contacts", id] });
+      queryClient.invalidateQueries({ queryKey: ["client-adresses", id] });
+    }
   }
 
   const enregistrer = useMutation({
-    mutationFn: () => {
-      const plafondRaw = String(form.plafondEncours ?? "").trim();
-      const plafondNum = plafondRaw === "" ? null : Number(plafondRaw);
-      const body = {
-        ...form,
-        pays: form.pays?.trim() || "Maroc",
-        delaiPaiement: toSafeNumber(form.delaiPaiement, 30),
-        remise: toSafeNumber(form.remise, 0),
-        plafondEncours: plafondNum !== null && Number.isFinite(plafondNum) ? plafondNum : null,
-      };
-      return editId
-        ? api(`/api/clients/${editId}`, { method: "PUT", body })
-        : api("/api/clients", { method: "POST", body });
-    },
+    mutationFn: (payload) =>
+      api(payload.id ? `/api/clients/${payload.id}` : "/api/clients", {
+        method: payload.id ? "PUT" : "POST",
+        body: payload,
+      }),
     onSuccess: (c) => {
-      setMessage(editId ? `Client ${c.code} modifié` : `Client ${c.code} créé`);
+      setForm(null);
       setErreur("");
-      fermer();
-      queryClient.invalidateQueries({ queryKey: ["clients"] });
+      setMessage(`Client ${c.code} enregistré`);
+      invaliderClient(c.id);
+      if (clientId === c.id) setClientSelectionne(c);
     },
     onError: (e) => {
       setMessage("");
@@ -167,11 +127,11 @@ export default function Clients() {
   });
 
   const desactiver = useMutation({
-    mutationFn: (id) => api(`/api/clients/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      setMessage("Client désactivé");
+    mutationFn: (c) => api(`/api/clients/${c.id}`, { method: "DELETE" }),
+    onSuccess: (_, c) => {
       setErreur("");
-      queryClient.invalidateQueries({ queryKey: ["clients"] });
+      setMessage(`Client ${c.code} désactivé`);
+      invaliderClient(c.id);
     },
     onError: (e) => {
       setMessage("");
@@ -179,39 +139,14 @@ export default function Clients() {
     },
   });
 
-  function demanderDesactivation(c) {
-    const label = c.code ? `${c.code} — ${c.nom}` : c.nom;
-    if (window.confirm(`Désactiver le client ${label} ?`)) {
-      desactiver.mutate(c.id);
-    }
-  }
-
-  const enregistrerContact = useMutation({
-    mutationFn: () => {
-      const body = { ...contactForm, principal: Boolean(contactForm.principal) };
-      return editContactId
-        ? api(`/api/clients/${activeClientId}/contacts/${editContactId}`, { method: "PUT", body })
-        : api(`/api/clients/${activeClientId}/contacts`, { method: "POST", body });
-    },
+  const ajouterContact = useMutation({
+    mutationFn: (payload) =>
+      api(`/api/clients/${clientId}/contacts`, { method: "POST", body: payload }),
     onSuccess: () => {
-      setMessage(editContactId ? "Contact modifié" : "Contact ajouté");
+      setContactForm(CONTACT_INITIAL);
       setErreur("");
-      resetContactForm();
-      queryClient.invalidateQueries({ queryKey: ["client-contacts", activeClientId] });
-    },
-    onError: (e) => {
-      setMessage("");
-      setErreur(e.message);
-    },
-  });
-
-  const supprimerContact = useMutation({
-    mutationFn: (contactId) =>
-      api(`/api/clients/${activeClientId}/contacts/${contactId}`, { method: "DELETE" }),
-    onSuccess: () => {
-      setMessage("Contact supprimé");
-      setErreur("");
-      queryClient.invalidateQueries({ queryKey: ["client-contacts", activeClientId] });
+      setMessage("Contact ajouté");
+      invaliderClient(clientId);
     },
     onError: (e) => {
       setMessage("");
@@ -220,20 +155,17 @@ export default function Clients() {
   });
 
   const ajouterAdresse = useMutation({
-    mutationFn: () =>
-      api(`/api/clients/${activeClientId}/adresses`, {
-        method: "POST",
-        body: {
-          ...adresseForm,
-          pays: adresseForm.pays?.trim() || "Maroc",
-          parDefaut: Boolean(adresseForm.parDefaut),
-        },
-      }),
+    mutationFn: (payload) =>
+      api(`/api/clients/${clientId}/adresses`, { method: "POST", body: payload }),
     onSuccess: () => {
+      setAdresseForm({
+        ...ADRESSE_INITIAL,
+        ville: clientSelectionne?.ville ?? "",
+        pays: clientSelectionne?.pays || "Maroc",
+      });
+      setErreur("");
       setMessage("Adresse ajoutée");
-      setErreur("");
-      resetAdresseForm();
-      queryClient.invalidateQueries({ queryKey: ["client-adresses", activeClientId] });
+      invaliderClient(clientId);
     },
     onError: (e) => {
       setMessage("");
@@ -241,413 +173,551 @@ export default function Clients() {
     },
   });
 
-  const supprimerAdresse = useMutation({
-    mutationFn: (adresseId) =>
-      api(`/api/clients/${activeClientId}/adresses/${adresseId}`, { method: "DELETE" }),
-    onSuccess: () => {
-      setMessage("Adresse supprimée");
-      setErreur("");
-      queryClient.invalidateQueries({ queryKey: ["client-adresses", activeClientId] });
-    },
-    onError: (e) => {
-      setMessage("");
-      setErreur(e.message);
-    },
-  });
-
-  function modifier(c) {
+  function ouvrirForm(c) {
     setErreur("");
     setMessage("");
+    if (!c) {
+      setForm(FORM_INITIAL);
+      return;
+    }
     setForm({
-      type: c.type ?? "PARTICULIER",
-      nom: c.nom ?? "",
+      ...FORM_INITIAL,
+      ...c,
       prenom: c.prenom ?? "",
       email: c.email ?? "",
       telephone: c.telephone ?? "",
       adresse: c.adresse ?? "",
       ville: c.ville ?? "",
-      pays: c.pays ?? "Maroc",
+      pays: c.pays || "Maroc",
       ice: c.ice ?? "",
       delaiPaiement: c.delaiPaiement ?? 30,
       remise: c.remise ?? 0,
       plafondEncours: c.plafondEncours ?? "",
     });
-    setEditId(c.id);
-    setOuvert(true);
   }
 
-  function preparerEditionContact(ct) {
-    setErreur("");
-    setMessage("");
-    setContactForm({
-      nom: ct.nom ?? "",
-      prenom: ct.prenom ?? "",
-      fonction: ct.fonction ?? "",
-      email: ct.email ?? "",
-      telephone: ct.telephone ?? "",
-      principal: Boolean(ct.principal),
+  function soumettre(e) {
+    e.preventDefault();
+    enregistrer.mutate({
+      ...form,
+      nom: form.nom.trim(),
+      prenom: form.prenom?.trim() || null,
+      email: form.email?.trim() || null,
+      telephone: form.telephone?.trim() || null,
+      adresse: form.adresse?.trim() || null,
+      ville: form.ville?.trim() || null,
+      pays: form.pays?.trim() || "Maroc",
+      ice: form.ice?.trim() || null,
+      delaiPaiement: Number(form.delaiPaiement ?? 30),
+      remise: Number(form.remise ?? 0),
+      plafondEncours:
+        form.plafondEncours === "" || form.plafondEncours == null
+          ? null
+          : Number(form.plafondEncours),
     });
-    setEditContactId(ct.id);
   }
-
-  const champ = (cle) => ({
-    value: form[cle],
-    onChange: (e) => setForm({ ...form, [cle]: e.target.value }),
-  });
-
-  const champContact = (cle) => ({
-    value: contactForm[cle],
-    onChange: (e) => setContactForm({ ...contactForm, [cle]: e.target.value }),
-  });
-
-  const champAdresse = (cle) => ({
-    value: adresseForm[cle],
-    onChange: (e) => setAdresseForm({ ...adresseForm, [cle]: e.target.value }),
-  });
 
   if (isLoading) return <p>Chargement...</p>;
   if (error) return <p style={{ color: "red" }}>{error.message}</p>;
 
   const q = recherche.trim().toLowerCase();
-  const clientsFiltres = q
-    ? data.filter((c) =>
-        [c.code, c.nom, c.prenom, c.ville, c.email, c.telephone]
-          .filter(Boolean)
-          .some((v) => String(v).toLowerCase().includes(q))
+  const lignes = data
+    .filter((c) =>
+      [c.code, c.nom, c.prenom, c.ville, c.email, c.telephone].some((v) =>
+        String(v ?? "").toLowerCase().includes(q)
       )
-    : data;
-
-  const lignes = clientsFiltres.map((c) => ({
-    ...c,
-    nomComplet: c.prenom ? `${c.nom} ${c.prenom}` : c.nom,
-    etat: c.actif ? "Actif" : "Désactivé",
-    actions: (
-      <>
-        <button type="button" onClick={() => ouvrirBloc(c, "historique")}>Historique</button>{" "}
-        <button type="button" onClick={() => ouvrirBloc(c, "contacts")}>Contacts</button>{" "}
-        <button type="button" onClick={() => ouvrirBloc(c, "adresses")}>Adresses</button>{" "}
-        {ecriture && (
-          <>
-            <button type="button" onClick={() => modifier(c)}>Modifier</button>{" "}
-            {c.actif && (
-              <button
-                type="button"
-                onClick={() => demanderDesactivation(c)}
-                disabled={desactiver.isPending}
-              >
-                Désactiver
+    )
+    .map((c) => ({
+      ...c,
+      etat: <StatusBadge etat={c.actif ? "ACTIF" : "INACTIF"} />,
+      actions: (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => {
+              setForm(null);
+              setClientSelectionne(c);
+              setOnglet("HISTORIQUE");
+              setErreur("");
+              setMessage("");
+            }}
+          >
+            Fiche
+          </button>
+          {ecriture && (
+            <>
+              <button type="button" onClick={() => ouvrirForm(c)}>
+                Modifier
               </button>
-            )}
-          </>
-        )}
-      </>
-    ),
-  }));
+              {c.actif ? (
+                <button
+                  type="button"
+                  disabled={desactiver.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Désactiver le client "${c.nom}" ?`)) {
+                      desactiver.mutate(c);
+                    }
+                  }}
+                  style={{ color: "#991b1b" }}
+                >
+                  Désactiver
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={enregistrer.isPending}
+                  onClick={() => enregistrer.mutate({ ...c, actif: true })}
+                >
+                  Réactiver
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      ),
+    }));
 
-  const tabStyle = (actif) => ({
-    padding: "6px 12px",
-    fontWeight: actif ? "bold" : "normal",
-    borderBottom: actif ? "2px solid #333" : "1px solid transparent",
-    background: actif ? "#f3f3f3" : "transparent",
-    cursor: "pointer",
-  });
+  const hist = historiqueQ.data ?? {};
+  const contacts = contactsQ.data ?? [];
+  const adresses = adressesQ.data ?? [];
 
   return (
     <>
       <h1>Clients</h1>
-      {erreur && <p style={{ color: "red" }}>{erreur}</p>}
-      {message && <p style={{ color: "green" }}>{message}</p>}
 
-      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center" }}>
-        {ecriture && !ouvert && (
-          <button type="button" onClick={ouvrirCreation}>
-            + Nouveau client
-          </button>
-        )}
+      <div style={{ display: "flex", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
         <input
           placeholder="Rechercher (code, nom, ville, e-mail...)"
           value={recherche}
           onChange={(e) => setRecherche(e.target.value)}
-          style={{ width: 300 }}
+          style={{ minWidth: 280 }}
         />
+        {ecriture && (
+          <button type="button" onClick={() => ouvrirForm(null)}>
+            Nouveau client
+          </button>
+        )}
       </div>
 
-      {ecriture && ouvert && (
-        <div style={{ marginBottom: 25, padding: 15, border: "1px solid #ccc", maxWidth: 520 }}>
-          <h3>{editId ? "Modifier le client" : "Nouveau client"}</h3>
-
-          <label>Type </label>
-          <select {...champ("type")}>
-            <option value="PARTICULIER">Particulier</option>
-            <option value="PROFESSIONNEL">Professionnel</option>
-          </select>
-          <br /><br />
-
-          <input
-            placeholder={form.type === "PROFESSIONNEL" ? "Nom de la société *" : "Nom *"}
-            {...champ("nom")}
-            style={{ width: 300 }}
-          /><br /><br />
-
-          <input placeholder="Prénom" {...champ("prenom")} style={{ width: 300 }} /><br /><br />
-          <input placeholder="E-mail" {...champ("email")} style={{ width: 300 }} /><br /><br />
-          <input placeholder="Téléphone" {...champ("telephone")} style={{ width: 300 }} /><br /><br />
-          <input placeholder="Adresse" {...champ("adresse")} style={{ width: 300 }} /><br /><br />
-          <input placeholder="Ville" {...champ("ville")} style={{ width: 300 }} /><br /><br />
-          <input placeholder="Pays" {...champ("pays")} style={{ width: 300 }} /><br /><br />
-
-          {form.type === "PROFESSIONNEL" && (
-            <>
-              <input placeholder="ICE" {...champ("ice")} style={{ width: 300 }} /><br /><br />
-            </>
-          )}
-
-          Délai de paiement :{" "}
-          <input type="number" min="0" {...champ("delaiPaiement")} style={{ width: 60 }} /> jours<br /><br />
-          Remise :{" "}
-          <input type="number" min="0" max="100" {...champ("remise")} style={{ width: 60 }} /> %<br /><br />
-          Plafond d'encours :{" "}
-          <input type="number" min="0" {...champ("plafondEncours")} style={{ width: 100 }} /> DH<br /><br />
-
-          <button
-            type="button"
-            onClick={() => enregistrer.mutate()}
-            disabled={!form.nom.trim() || enregistrer.isPending}
-          >
-            {editId ? "Enregistrer" : "Créer le client"}
-          </button>{" "}
-          <button type="button" onClick={fermer}>Annuler</button>
-        </div>
-      )}
-
-      {/* Bloc unique au-dessus du tableau : pas de défilement forcé vers le bas */}
-      {clientActif && ongletActif && (
-        <div
-          style={{
-            marginBottom: 20,
-            padding: 15,
-            border: "1px solid #888",
-            background: "#fafafa",
-            maxHeight: 420,
-            overflowY: "auto",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-            <h3 style={{ margin: 0 }}>
-              {clientActif.nom} ({clientActif.code}) — #{clientActif.id}
-            </h3>
-            <button type="button" onClick={fermerBloc}>Fermer</button>
-          </div>
-
-          <div style={{ display: "flex", gap: 8, marginTop: 12, marginBottom: 14, borderBottom: "1px solid #ddd" }}>
-            <button type="button" style={tabStyle(ongletActif === "historique")} onClick={() => setOngletActif("historique")}>
-              Historique
-            </button>
-            <button type="button" style={tabStyle(ongletActif === "contacts")} onClick={() => setOngletActif("contacts")}>
-              Contacts
-            </button>
-            <button type="button" style={tabStyle(ongletActif === "adresses")} onClick={() => setOngletActif("adresses")}>
-              Adresses
-            </button>
-          </div>
-
-          {ongletActif === "historique" && (
-            errorHistorique ? (
-              <p style={{ color: "red" }}>{errorHistorique.message}</p>
-            ) : loadingHistorique || !historique ? (
-              <p>Chargement de l'historique...</p>
-            ) : (
-              <div>
-                <p><strong>Commandes :</strong> {historique.commandes?.length ?? 0}</p>
-                {historique.commandes?.length > 0 && (
-                  <ul>
-                    {historique.commandes.map((cmd, idx) => (
-                      <li key={cmd.id ?? idx}>
-                        {cmd.numero ?? cmd.reference ?? `#${cmd.id ?? idx}`}
-                        {cmd.statut ? ` — ${cmd.statut}` : ""}
-                        {cmd.montantTtc != null ? ` (${cmd.montantTtc} DH)` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <p><strong>Factures :</strong> {historique.factures?.length ?? 0}</p>
-                {historique.factures?.length > 0 && (
-                  <ul>
-                    {historique.factures.map((f, idx) => (
-                      <li key={f.id ?? idx}>
-                        {f.numero ?? `#${f.id ?? idx}`}
-                        {f.statut ? ` — ${f.statut}` : ""}
-                        {f.montantTtc != null ? ` (${f.montantTtc} DH)` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <p><strong>Paiements :</strong> {historique.paiements?.length ?? 0}</p>
-                {historique.paiements?.length > 0 && (
-                  <ul>
-                    {historique.paiements.map((p, idx) => (
-                      <li key={p.id ?? idx}>
-                        {p.mode ?? p.reference ?? `#${p.id ?? idx}`}
-                        {p.montant != null ? ` — ${p.montant} DH` : ""}
-                        {p.datePaiement ? ` (${p.datePaiement})` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <p><strong>Litiges :</strong> {historique.litiges?.length ?? 0}</p>
-                {historique.litiges?.length > 0 && (
-                  <ul>
-                    {historique.litiges.map((l, idx) => (
-                      <li key={l.id ?? idx}>
-                        {l.reference ?? l.motif ?? `#${l.id ?? idx}`}
-                        {l.statut ? ` — ${l.statut}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )
-          )}
-
-          {ongletActif === "contacts" && (
-            <>
-              {errorContacts ? (
-                <p style={{ color: "red" }}>{errorContacts.message}</p>
-              ) : loadingContacts ? (
-                <p>Chargement des contacts...</p>
-              ) : (
-                <ul>
-                  {contacts.map((ct) => (
-                    <li key={ct.id} style={{ marginBottom: 8 }}>
-                      <strong>{ct.nom} {ct.prenom ?? ""}</strong>
-                      {ct.fonction ? ` — ${ct.fonction}` : ""}
-                      {ct.email ? ` | ${ct.email}` : ""}
-                      {ct.telephone ? ` | ${ct.telephone}` : ""}
-                      {ct.principal ? " [Principal]" : ""}{" "}
-                      {ecriture && (
-                        <>
-                          <button type="button" onClick={() => preparerEditionContact(ct)}>Modifier</button>{" "}
-                          <button type="button" onClick={() => supprimerContact.mutate(ct.id)}>Supprimer</button>
-                        </>
-                      )}
-                    </li>
-                  ))}
-                  {contacts.length === 0 && <li>Aucun contact enregistré.</li>}
-                </ul>
-              )}
-
-              {ecriture && (
-                <div style={{ marginTop: 12 }}>
-                  <h4>{editContactId ? "Modifier le contact" : "Ajouter un contact"}</h4>
-                  <input placeholder="Nom *" {...champContact("nom")} style={{ marginRight: 8, marginBottom: 6 }} />
-                  <input placeholder="Prénom" {...champContact("prenom")} style={{ marginRight: 8, marginBottom: 6 }} />
-                  <input placeholder="Fonction" {...champContact("fonction")} style={{ marginRight: 8, marginBottom: 6 }} />
-                  <input placeholder="E-mail" {...champContact("email")} style={{ marginRight: 8, marginBottom: 6 }} />
-                  <input placeholder="Téléphone" {...champContact("telephone")} style={{ marginRight: 8, marginBottom: 6 }} />
-                  <label style={{ marginRight: 8 }}>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(contactForm.principal)}
-                      onChange={(e) => setContactForm({ ...contactForm, principal: e.target.checked })}
-                    />{" "}
-                    Principal
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => enregistrerContact.mutate()}
-                    disabled={!contactForm.nom.trim() || enregistrerContact.isPending}
-                  >
-                    {editContactId ? "Enregistrer" : "Ajouter"}
-                  </button>
-                  {editContactId && (
-                    <button type="button" onClick={resetContactForm} style={{ marginLeft: 6 }}>
-                      Annuler
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-
-          {ongletActif === "adresses" && (
-            <>
-              {errorAdresses ? (
-                <p style={{ color: "red" }}>{errorAdresses.message}</p>
-              ) : loadingAdresses ? (
-                <p>Chargement des adresses...</p>
-              ) : (
-                <ul>
-                  {adresses.map((ad) => (
-                    <li key={ad.id} style={{ marginBottom: 8 }}>
-                      <strong>{ad.type}</strong>
-                      {ad.libelle ? ` — ${ad.libelle}` : ""}
-                      {ad.rue ? ` | ${ad.rue}` : ""}
-                      {ad.codePostal ? ` ${ad.codePostal}` : ""}
-                      {ad.ville ? ` ${ad.ville}` : ""}
-                      {ad.pays ? ` (${ad.pays})` : ""}
-                      {ad.parDefaut ? " [Par défaut]" : ""}{" "}
-                      {ecriture && (
-                        <button type="button" onClick={() => supprimerAdresse.mutate(ad.id)}>
-                          Supprimer
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                  {adresses.length === 0 && <li>Aucune adresse enregistrée.</li>}
-                </ul>
-              )}
-
-              {ecriture && (
-                <div style={{ marginTop: 12 }}>
-                  <h4>Ajouter une adresse</h4>
-                  <select {...champAdresse("type")} style={{ marginRight: 8, marginBottom: 6 }}>
-                    <option value="FACTURATION">Facturation</option>
-                    <option value="LIVRAISON">Livraison</option>
-                  </select>
-                  <input placeholder="Libellé" {...champAdresse("libelle")} style={{ marginRight: 8, marginBottom: 6 }} />
-                  <input placeholder="Rue *" {...champAdresse("rue")} style={{ marginRight: 8, marginBottom: 6 }} />
-                  <input placeholder="Ville" {...champAdresse("ville")} style={{ marginRight: 8, marginBottom: 6 }} />
-                  <input placeholder="Code postal" {...champAdresse("codePostal")} style={{ marginRight: 8, marginBottom: 6, width: 100 }} />
-                  <input placeholder="Pays" {...champAdresse("pays")} style={{ marginRight: 8, marginBottom: 6, width: 110 }} />
-                  <label style={{ marginRight: 8 }}>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(adresseForm.parDefaut)}
-                      onChange={(e) => setAdresseForm({ ...adresseForm, parDefaut: e.target.checked })}
-                    />{" "}
-                    Par défaut
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => ajouterAdresse.mutate()}
-                    disabled={!adresseForm.rue.trim() || ajouterAdresse.isPending}
-                  >
-                    Ajouter
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {message && <p style={{ color: "green" }}>{message}</p>}
+      {erreur && !form && !clientSelectionne && <p style={{ color: "red" }}>{erreur}</p>}
 
       <DataTable
         colonnes={[
           { cle: "code", titre: "Code" },
-          { cle: "nomComplet", titre: "Nom" },
           { cle: "type", titre: "Type" },
-          { cle: "ville", titre: "Ville" },
+          { cle: "nom", titre: "Nom" },
           { cle: "email", titre: "E-mail" },
           { cle: "telephone", titre: "Téléphone" },
-          { cle: "delaiPaiement", titre: "Délai (j)" },
+          { cle: "ville", titre: "Ville" },
           { cle: "etat", titre: "État" },
           { cle: "actions", titre: "Actions" },
         ]}
         lignes={lignes}
       />
+
+      {form && (
+        <div
+          onClick={() => setForm(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.45)",
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            padding: "28px 16px",
+            overflowY: "auto",
+            zIndex: 1000,
+          }}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={soumettre}
+            style={{
+              width: "100%",
+              maxWidth: 480,
+              maxHeight: "90vh",
+              overflowY: "auto",
+              padding: 20,
+              borderRadius: 10,
+              background: "#fff",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.2)",
+            }}
+          >
+            <h3 style={{ margin: 0 }}>
+              {form.id ? `Modifier ${form.code}` : "Nouveau client"}
+            </h3>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Type
+              <select
+                value={form.type}
+                onChange={(e) => setForm({ ...form, type: e.target.value })}
+              >
+                <option value="PARTICULIER">Particulier</option>
+                <option value="PROFESSIONNEL">Professionnel</option>
+              </select>
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Nom *
+              <input
+                required
+                value={form.nom}
+                onChange={(e) => setForm({ ...form, nom: e.target.value })}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Prénom
+              <input
+                value={form.prenom}
+                onChange={(e) => setForm({ ...form, prenom: e.target.value })}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              E-mail
+              <input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Téléphone
+              <input
+                value={form.telephone}
+                onChange={(e) => setForm({ ...form, telephone: e.target.value })}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Adresse
+              <input
+                value={form.adresse}
+                onChange={(e) => setForm({ ...form, adresse: e.target.value })}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Ville
+              <input
+                value={form.ville}
+                onChange={(e) => setForm({ ...form, ville: e.target.value })}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Pays
+              <input
+                value={form.pays}
+                onChange={(e) => setForm({ ...form, pays: e.target.value })}
+              />
+            </label>
+
+            {form.type === "PROFESSIONNEL" && (
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                ICE
+                <input
+                  value={form.ice}
+                  onChange={(e) => setForm({ ...form, ice: e.target.value })}
+                />
+              </label>
+            )}
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Délai de paiement (jours)
+              <input
+                type="number"
+                min="0"
+                value={form.delaiPaiement}
+                onChange={(e) => setForm({ ...form, delaiPaiement: e.target.value })}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Remise (%)
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={form.remise}
+                onChange={(e) => setForm({ ...form, remise: e.target.value })}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              Plafond d&apos;encours (DH)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.plafondEncours}
+                onChange={(e) => setForm({ ...form, plafondEncours: e.target.value })}
+              />
+            </label>
+
+            {erreur && <p style={{ color: "red", margin: 0 }}>{erreur}</p>}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" onClick={() => setForm(null)}>
+                Annuler
+              </button>
+              <button type="submit" disabled={enregistrer.isPending}>
+                {enregistrer.isPending ? "Enregistrement..." : "Enregistrer"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {clientSelectionne && (
+        <div
+          onClick={() => setClientSelectionne(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.45)",
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            padding: "28px 16px",
+            overflowY: "auto",
+            zIndex: 1000,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 820,
+              maxHeight: "90vh",
+              overflowY: "auto",
+              padding: 20,
+              borderRadius: 10,
+              background: "#fff",
+              border: "1px solid #d1d5db",
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.2)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0 }}>
+                {clientSelectionne.nom} ({clientSelectionne.code}) — #{clientSelectionne.id}
+              </h3>
+              <button type="button" onClick={() => setClientSelectionne(null)}>
+                Fermer
+              </button>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 12, marginBottom: 14 }}>
+              <button type="button" onClick={() => setOnglet("HISTORIQUE")}>
+                Historique
+              </button>
+              <button type="button" onClick={() => setOnglet("CONTACTS")}>
+                Contacts
+              </button>
+              <button type="button" onClick={() => setOnglet("ADRESSES")}>
+                Adresses
+              </button>
+            </div>
+
+            {erreur && <p style={{ color: "red", marginTop: 0 }}>{erreur}</p>}
+
+            {onglet === "HISTORIQUE" && (
+              historiqueQ.isLoading ? (
+                <p>Chargement de l&apos;historique...</p>
+              ) : (
+                <div style={{ display: "flex", gap: 24, flexWrap: "wrap", fontSize: 14 }}>
+                  <span>Commandes : <strong>{(hist.commandes ?? []).length}</strong></span>
+                  <span>Factures : <strong>{(hist.factures ?? []).length}</strong></span>
+                  <span>Paiements : <strong>{(hist.paiements ?? []).length}</strong></span>
+                  <span>Litiges : <strong>{(hist.litiges ?? []).length}</strong></span>
+                </div>
+              )
+            )}
+
+            {onglet === "CONTACTS" && (
+              <>
+                {contactsQ.isLoading ? (
+                  <p>Chargement des contacts...</p>
+                ) : contacts.length === 0 ? (
+                  <p>Aucun contact enregistré.</p>
+                ) : (
+                  <ul style={{ paddingLeft: 18 }}>
+                    {contacts.map((ct) => (
+                      <li key={ct.id}>
+                        <strong>{ct.nom}</strong> {ct.prenom ?? ""}
+                        {ct.fonction ? ` — ${ct.fonction}` : ""}
+                        {ct.email ? ` — ${ct.email}` : ""}
+                        {ct.telephone ? ` — ${ct.telephone}` : ""}
+                        {ct.principal ? " [Principal]" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {ecriture && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      ajouterContact.mutate({
+                        ...contactForm,
+                        nom: contactForm.nom.trim(),
+                        prenom: contactForm.prenom.trim() || null,
+                        fonction: contactForm.fonction.trim() || null,
+                        email: contactForm.email.trim() || null,
+                        telephone: contactForm.telephone.trim() || null,
+                      });
+                    }}
+                    style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}
+                  >
+                    <input
+                      placeholder="Nom *"
+                      required
+                      value={contactForm.nom}
+                      onChange={(e) => setContactForm({ ...contactForm, nom: e.target.value })}
+                    />
+                    <input
+                      placeholder="Prénom"
+                      value={contactForm.prenom}
+                      onChange={(e) => setContactForm({ ...contactForm, prenom: e.target.value })}
+                    />
+                    <input
+                      placeholder="Fonction"
+                      value={contactForm.fonction}
+                      onChange={(e) => setContactForm({ ...contactForm, fonction: e.target.value })}
+                    />
+                    <input
+                      type="email"
+                      placeholder="E-mail"
+                      value={contactForm.email}
+                      onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
+                    />
+                    <input
+                      placeholder="Téléphone"
+                      value={contactForm.telephone}
+                      onChange={(e) => setContactForm({ ...contactForm, telephone: e.target.value })}
+                    />
+                    <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="checkbox"
+                        checked={contactForm.principal}
+                        onChange={(e) =>
+                          setContactForm({ ...contactForm, principal: e.target.checked })
+                        }
+                      />
+                      Principal
+                    </label>
+                    <button type="submit" disabled={ajouterContact.isPending}>
+                      Ajouter
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+
+            {onglet === "ADRESSES" && (
+              <>
+                {adressesQ.isLoading ? (
+                  <p>Chargement des adresses...</p>
+                ) : adresses.length === 0 ? (
+                  <p>Aucune adresse enregistrée.</p>
+                ) : (
+                  <ul style={{ paddingLeft: 18 }}>
+                    {adresses.map((ad) => (
+                      <li key={ad.id}>
+                        <strong>{ad.type}</strong>
+                        {ad.libelle ? ` (${ad.libelle})` : ""} — {ad.rue ?? ""}
+                        {ad.codePostal ? `, ${ad.codePostal}` : ""}
+                        {ad.ville ? ` ${ad.ville}` : ""}
+                        {ad.pays ? ` — ${ad.pays}` : ""}
+                        {ad.parDefaut ? " [Défaut]" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {ecriture && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      ajouterAdresse.mutate({
+                        ...adresseForm,
+                        libelle: adresseForm.libelle.trim() || null,
+                        rue: adresseForm.rue.trim(),
+                        codePostal: adresseForm.codePostal.trim() || null,
+                        ville: adresseForm.ville.trim() || null,
+                        pays: adresseForm.pays.trim() || "Maroc",
+                      });
+                    }}
+                    style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}
+                  >
+                    <select
+                      value={adresseForm.type}
+                      onChange={(e) => setAdresseForm({ ...adresseForm, type: e.target.value })}
+                    >
+                      <option value="FACTURATION">Facturation</option>
+                      <option value="LIVRAISON">Livraison</option>
+                    </select>
+                    <input
+                      placeholder="Libellé"
+                      value={adresseForm.libelle}
+                      onChange={(e) => setAdresseForm({ ...adresseForm, libelle: e.target.value })}
+                    />
+                    <input
+                      placeholder="Rue *"
+                      required
+                      value={adresseForm.rue}
+                      onChange={(e) => setAdresseForm({ ...adresseForm, rue: e.target.value })}
+                    />
+                    <input
+                      placeholder="Code postal"
+                      value={adresseForm.codePostal}
+                      onChange={(e) => setAdresseForm({ ...adresseForm, codePostal: e.target.value })}
+                    />
+                    <input
+                      placeholder="Ville"
+                      value={adresseForm.ville}
+                      onChange={(e) => setAdresseForm({ ...adresseForm, ville: e.target.value })}
+                    />
+                    <input
+                      placeholder="Pays"
+                      value={adresseForm.pays}
+                      onChange={(e) => setAdresseForm({ ...adresseForm, pays: e.target.value })}
+                    />
+                    <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="checkbox"
+                        checked={adresseForm.parDefaut}
+                        onChange={(e) =>
+                          setAdresseForm({ ...adresseForm, parDefaut: e.target.checked })
+                        }
+                      />
+                      Par défaut
+                    </label>
+                    <button type="submit" disabled={ajouterAdresse.isPending}>
+                      Ajouter
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+
+            {clientSelectionne.plafondEncours != null && (
+              <p style={{ marginTop: 12, marginBottom: 0, fontSize: 13, color: "#4b5563" }}>
+                Plafond d&apos;encours : {formatDH(clientSelectionne.plafondEncours)}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }

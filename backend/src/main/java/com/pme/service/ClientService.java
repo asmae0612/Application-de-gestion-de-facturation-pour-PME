@@ -1,7 +1,10 @@
 package com.pme.service;
 
+import com.pme.domain.AdresseClient;
 import com.pme.domain.Client;
+import com.pme.domain.ContactClient;
 import com.pme.exception.AppException;
+import com.pme.repository.AdresseClientRepository;
 import com.pme.repository.ClientRepository;
 import com.pme.repository.ContactClientRepository;
 
@@ -18,11 +21,20 @@ public class ClientService {
 
     private final ClientRepository repo;
     private final ContactClientRepository contactRepo;
+    private final AdresseClientRepository adresseRepo;
     private final DataSource ds;
 
     public ClientService(ClientRepository repo, ContactClientRepository contactRepo, DataSource ds) {
+        this(repo, contactRepo, null, ds);
+    }
+
+    public ClientService(ClientRepository repo,
+                         ContactClientRepository contactRepo,
+                         AdresseClientRepository adresseRepo,
+                         DataSource ds) {
         this.repo = repo;
         this.contactRepo = contactRepo;
+        this.adresseRepo = adresseRepo;
         this.ds = ds;
     }
 
@@ -64,6 +76,10 @@ public class ClientService {
                 String code = String.format("CLI-%03d", c.getId());
                 repo.updateCode(conn, c.getId(), code);
                 c.setCode(code);
+
+                creerContactInitialSiRenseigne(conn, c);
+                creerAdresseInitialeSiRenseignee(conn, c);
+
                 conn.commit();
                 return c;
             } catch (Exception e) {
@@ -82,6 +98,40 @@ public class ClientService {
         } catch (SQLException e) {
             throw new AppException(500, "Erreur connexion SQL : " + e.getMessage());
         }
+    }
+
+    private void creerContactInitialSiRenseigne(Connection conn, Client c) throws SQLException {
+        if (contactRepo == null) return;
+        boolean aEmail = c.getEmail() != null && !c.getEmail().isBlank();
+        boolean aTel = c.getTelephone() != null && !c.getTelephone().isBlank();
+        if (!aEmail && !aTel) return;
+
+        ContactClient contact = new ContactClient();
+        contact.setClientId(c.getId());
+        contact.setNom(c.getNom().trim());
+        contact.setPrenom(c.getPrenom());
+        contact.setFonction("Contact principal");
+        contact.setEmail(c.getEmail());
+        contact.setTelephone(c.getTelephone());
+        contact.setPrincipal(true);
+        contactRepo.insert(conn, contact);
+    }
+
+    private void creerAdresseInitialeSiRenseignee(Connection conn, Client c) throws SQLException {
+        if (adresseRepo == null) return;
+        boolean aAdresse = c.getAdresse() != null && !c.getAdresse().isBlank();
+        boolean aVille = c.getVille() != null && !c.getVille().isBlank();
+        if (!aAdresse && !aVille) return;
+
+        AdresseClient adresse = new AdresseClient();
+        adresse.setClientId(c.getId());
+        adresse.setType("FACTURATION");
+        adresse.setLibelle("Adresse principale");
+        adresse.setRue(aAdresse ? c.getAdresse().trim() : c.getVille().trim());
+        adresse.setVille(c.getVille());
+        adresse.setPays((c.getPays() != null && !c.getPays().isBlank()) ? c.getPays().trim() : "Maroc");
+        adresse.setParDefaut(true);
+        adresseRepo.insert(conn, adresse);
     }
 
     public Client update(int id, Client data) {

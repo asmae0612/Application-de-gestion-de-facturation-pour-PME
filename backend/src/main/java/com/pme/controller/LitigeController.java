@@ -40,6 +40,16 @@ public class LitigeController {
             ctx.json(litige);
         });
 
+        app.get("/api/litiges/{id}/historique", ctx -> {
+            int id = Integer.parseInt(ctx.pathParam("id"));
+            ctx.json(service.findHistorique(id));
+        });
+
+        app.get("/api/litiges/{id}/pieces", ctx -> {
+            int id = Integer.parseInt(ctx.pathParam("id"));
+            ctx.json(service.findPieces(id));
+        });
+
         app.post("/api/litiges", ctx -> {
             Litige body = ctx.bodyAsClass(Litige.class);
             if (body == null || body.getFactureId() == null) {
