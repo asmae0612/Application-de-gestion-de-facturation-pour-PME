@@ -13,6 +13,13 @@ const STATUTS_LITIGE = [
   "CLOS",
 ];
 
+const STATUTS_EXCLUS_LITIGE = new Set([
+  "BROUILLON",
+  "ANNULEE",
+  "PAYEE",
+  "AVOIR_EMIS",
+]);
+
 const SITUATIONS_LITIGE = [
   {
     value: "LIVRAISON_NON_CONFORME",
@@ -88,11 +95,17 @@ export default function Litiges() {
 
   const facturesClient = useMemo(() => {
     if (!clientId) return [];
-    return (facturesQ.data ?? []).filter(
-      (f) =>
-        String(f.clientId) === String(clientId) &&
-        !["BROUILLON", "ANNULEE"].includes(f.statut)
-    );
+    return (facturesQ.data ?? []).filter((f) => {
+      if (String(f.clientId) !== String(clientId)) return false;
+      const statut = String(f.statut ?? "").toUpperCase();
+      if (STATUTS_EXCLUS_LITIGE.has(statut) || f.type === "AVOIR") return false;
+      const reste =
+        f.resteAPayer ??
+        Number(f.montantTtc ?? f.totalTtc ?? 0) -
+          Number(f.montantPaye ?? 0) -
+          Number(f.montantAvoir ?? 0);
+      return Number(reste) > 0;
+    });
   }, [facturesQ.data, clientId]);
 
   function handleClientChange(nouveauClientId) {
@@ -292,7 +305,7 @@ export default function Litiges() {
             {!clientId
               ? "-- Choisir un client d'abord --"
               : facturesClient.length === 0
-                ? "-- Aucune facture pour ce client --"
+                ? "-- Aucune facture ouverte pour ce client --"
                 : "-- Facture du client --"}
           </option>
           {facturesClient.map((f) => (

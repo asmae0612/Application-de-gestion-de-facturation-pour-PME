@@ -11,10 +11,11 @@ const FORM_INITIAL = {
 };
 
 const STORAGE_RESTAURES_KEY = "services_audit_restaures_v1";
+const STORAGE_SUPPRIMES_LOCAL_KEY = "services_supprimes_local_v1";
 
-function chargerIdsRestaures() {
+function chargerArray(key) {
   try {
-    const raw = localStorage.getItem(STORAGE_RESTAURES_KEY);
+    const raw = localStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -22,9 +23,9 @@ function chargerIdsRestaures() {
   }
 }
 
-function sauvegarderIdsRestaures(ids) {
+function sauvegarderArray(key, arr) {
   try {
-    localStorage.setItem(STORAGE_RESTAURES_KEY, JSON.stringify(ids));
+    localStorage.setItem(key, JSON.stringify(arr));
   } catch {
     // ignore storage errors
   }
@@ -122,7 +123,12 @@ export default function Services() {
   const [recherche, setRecherche] = useState("");
   const [filtreCategorieId, setFiltreCategorieId] = useState("");
   const [afficherHistorique, setAfficherHistorique] = useState(true);
-  const [idsRestaures, setIdsRestaures] = useState(() => chargerIdsRestaures());
+  const [idsRestaures, setIdsRestaures] = useState(() =>
+    chargerArray(STORAGE_RESTAURES_KEY)
+  );
+  const [supprimesLocal, setSupprimesLocal] = useState(() =>
+    chargerArray(STORAGE_SUPPRIMES_LOCAL_KEY)
+  );
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
 
@@ -159,16 +165,19 @@ export default function Services() {
   const setRestaures = useMemo(() => new Set(idsRestaures), [idsRestaures]);
 
   const historiqueSuppressions = useMemo(() => {
-    if (!Array.isArray(auditLogs)) return [];
-    return auditLogs
-      .filter((log, idx) => {
-        const entite = String(log.entite ?? log.entity ?? "").toUpperCase();
-        const action = String(log.action ?? "").toUpperCase();
-        if (entite !== "SERVICE" || action !== "DELETE") return false;
-        return !setRestaures.has(cleLogAudit(log, idx));
-      })
-      .slice(0, 20);
-  }, [auditLogs, setRestaures]);
+    const fromAudit = Array.isArray(auditLogs)
+      ? auditLogs.filter((log) => {
+          const entite = String(log.entite ?? log.entity ?? "").toUpperCase();
+          const action = String(log.action ?? "").toUpperCase();
+          return entite === "SERVICE" && action === "DELETE";
+        })
+      : [];
+
+    const merged = [...fromAudit, ...supprimesLocal];
+    return merged
+      .filter((log, idx) => !setRestaures.has(cleLogAudit(log, idx)))
+      .slice(0, 30);
+  }, [auditLogs, supprimesLocal, setRestaures]);
 
   useEffect(() => {
     if (!edition && !detail) return;
@@ -275,7 +284,12 @@ export default function Services() {
       setIdsRestaures((prev) => {
         if (prev.includes(key)) return prev;
         const next = [...prev, key];
-        sauvegarderIdsRestaures(next);
+        sauvegarderArray(STORAGE_RESTAURES_KEY, next);
+        return next;
+      });
+      setSupprimesLocal((prev) => {
+        const next = prev.filter((item) => String(item.id) !== key);
+        sauvegarderArray(STORAGE_SUPPRIMES_LOCAL_KEY, next);
         return next;
       });
       setErreur("");
@@ -286,10 +300,29 @@ export default function Services() {
   });
 
   const supprimer = useMutation({
-    mutationFn: (id) => api(`/api/services/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
+    mutationFn: (service) =>
+      api(`/api/services/${service.id}`, { method: "DELETE" }).then(() => service),
+    onSuccess: (service) => {
+      const catNom =
+        service.categorieNom ??
+        (service.categorieId != null
+          ? (mapCategories.get(service.categorieId) ?? `#${service.categorieId}`)
+          : "aucune");
+      const entry = {
+        id: `local-${service.id}-${Date.now()}`,
+        entite: "SERVICE",
+        action: "DELETE",
+        entiteId: service.id,
+        createdAt: new Date().toISOString(),
+        details: `Suppression service (${service.designation}) | tarif=${service.tarif ?? 0} tva=${service.tauxTva ?? 20} modalite=${service.modaliteFacturation ?? "FORFAIT"} catId=${service.categorieId ?? "null"} categorie=${catNom} description=${service.description || "-"}`,
+      };
+      setSupprimesLocal((prev) => {
+        const next = [entry, ...prev].slice(0, 40);
+        sauvegarderArray(STORAGE_SUPPRIMES_LOCAL_KEY, next);
+        return next;
+      });
       setErreur("");
-      setMessage("Service supprimé (ajouté à l'historique)");
+      setMessage(`Service "${service.designation}" supprimé (ajouté à l'historique)`);
       rafraichir();
     },
     onError: (e) => {
@@ -370,7 +403,7 @@ export default function Services() {
           type="button"
           onClick={() => {
             if (window.confirm(`Supprimer le service "${s.designation}" ?`)) {
-              supprimer.mutate(s.id);
+              supprimer.mutate(s);
             }
           }}
           style={{ color: "#991b1b" }}
@@ -527,6 +560,9 @@ export default function Services() {
             </option>
           ))}
         </select>
+        <span style={{ marginLeft: "auto", fontSize: 13, color: "#6b7280" }}>
+          {lignes.length} service(s)
+        </span>
       </div>
 
       <DataTable
@@ -542,31 +578,36 @@ export default function Services() {
         lignes={lignes}
       />
 
-      {!auditError && (
-        <div style={{ marginTop: 22, padding: 14, border: "1px solid #e5e7eb", borderRadius: 8 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <h3 style={{ margin: 0 }}>Historique des services supprimés</h3>
-            <button type="button" onClick={() => setAfficherHistorique((v) => !v)}>
-              {afficherHistorique ? "Masquer" : "Afficher"}
-            </button>
-          </div>
-          {afficherHistorique &&
-            (auditLoading ? (
-              <p>Chargement de l&apos;historique...</p>
-            ) : (
-              <DataTable
-                colonnes={[
-                  { cle: "date", titre: "Date" },
-                  { cle: "actionBadge", titre: "Action" },
-                  { cle: "serviceId", titre: "ID Service" },
-                  { cle: "details", titre: "Détails" },
-                  { cle: "actions", titre: "Actions" },
-                ]}
-                lignes={lignesHistorique}
-              />
-            ))}
+      <div style={{ marginTop: 22, padding: 14, border: "1px solid #e5e7eb", borderRadius: 8 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>
+            Historique des services supprimés ({lignesHistorique.length})
+          </h3>
+          <button type="button" onClick={() => setAfficherHistorique((v) => !v)}>
+            {afficherHistorique ? "Masquer" : "Afficher"}
+          </button>
         </div>
-      )}
+        {afficherHistorique &&
+          (auditLoading && supprimesLocal.length === 0 ? (
+            <p style={{ margin: 0, color: "#6b7280" }}>Chargement de l&apos;historique...</p>
+          ) : lignesHistorique.length === 0 ? (
+            <p style={{ margin: 0, color: "#6b7280", fontSize: 13 }}>
+              Aucun service supprimé enregistré.
+              {auditError ? " (Journal d'audit indisponible, affichage local actif.)" : ""}
+            </p>
+          ) : (
+            <DataTable
+              colonnes={[
+                { cle: "date", titre: "Date" },
+                { cle: "actionBadge", titre: "Action" },
+                { cle: "serviceId", titre: "ID Service" },
+                { cle: "details", titre: "Détails" },
+                { cle: "actions", titre: "Actions" },
+              ]}
+              lignes={lignesHistorique}
+            />
+          ))}
+      </div>
 
       {detail && (
         <div
