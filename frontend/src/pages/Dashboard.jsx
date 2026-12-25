@@ -39,20 +39,6 @@ function Kpi({ titre, valeur, detail }) {
   );
 }
 
-function Responsabilites({ info }) {
-  if (!info?.responsabilites?.length) return null;
-  return (
-    <div className="tb-carte" style={{ maxWidth: 520, marginTop: 20 }}>
-      <h3>Vos responsabilités</h3>
-      <ul>
-        {info.responsabilites.map((r) => (
-          <li key={r}>{r}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function Rapports({ role }) {
   const voirCaClients = ROLES_CA_CLIENTS.includes(role);
   const voirRetards = ROLES_RETARDS.includes(role);
@@ -71,7 +57,7 @@ function Rapports({ role }) {
   if (requetesBloquees.some((r) => r.isLoading)) return <p>Chargement...</p>;
   if (indicateurs.error) return <p style={{ color: "red" }}>{indicateurs.error.message}</p>;
 
-  const k = indicateurs.data;
+  const k = indicateurs.data ?? {};
   const mois = (ca.data ?? []).map((m) => ({ nom: nomMois(m.mois), montant: Number(m.montant) }));
   const top = (clients.data ?? []).map((c) => ({ nom: c.nom, montant: Number(c.montant) }));
 
@@ -81,7 +67,7 @@ function Rapports({ role }) {
         <Kpi titre="Chiffre d'affaires du mois" valeur={dh(k.caMois)} detail="HT, avoirs déduits" />
         <Kpi titre="Encaissé ce mois" valeur={dh(k.encaisseMois)} detail="Paiements reçus" />
         <Kpi titre="Reste à encaisser" valeur={dh(k.resteAEncaisser)} detail="TTC, factures ouvertes" />
-        <Kpi titre="En retard" valeur={dh(k.montantEnRetard)} detail={`${k.facturesEnRetard} facture(s) échue(s)`} />
+        <Kpi titre="En retard" valeur={dh(k.montantEnRetard)} detail={`${k.facturesEnRetard ?? 0} facture(s) échue(s)`} />
       </div>
 
       {voirCaClients && (
@@ -187,14 +173,7 @@ export default function Dashboard() {
         <h1>Tableau de bord</h1>
         <p>Bonjour {localStorage.getItem("nom")} — {info?.libelle}</p>
       </div>
-      {peutVoirRapports ? (
-        <>
-          <Rapports role={role} />
-          {role === "AGENT_FACTURATION" && <Responsabilites info={info} />}
-        </>
-      ) : (
-        <Responsabilites info={info} />
-      )}
+      {peutVoirRapports && <Rapports role={role} />}
     </>
   );
 }
