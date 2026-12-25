@@ -16,16 +16,16 @@ package "Frontend : React + Vite" #E8F1FB {
 
 package "Backend : Java 21 + Javalin" #EAF6EA {
   package "Couche présentation (REST)" {
-    component "Contrôleurs REST\n/api/clients, /api/devis,\n/api/factures..." as CTRL
+    component "Contrôleurs REST\n/api/clients, /api/devis,\n/api/factures, /api/rapports..." as CTRL
     component "Filtre JWT + rôles\n(before /api/*)" as SEC
     component "Gestion des exceptions\n(409, 404, 400)" as EXC
     component "Endpoint SSE\n/api/events" as SSE
   }
 
   package "Couche métier" {
-    component "Services\n(Devis, Commande, Livraison,\nStock, Facture, Paiement, Relance)" as SERV
+    component "Services\n(Devis, Commande, Livraison,\nStock, Facture, Paiement, Relance...)" as SERV
     component "State\n(FactureState)" as STATE
-    component "ReportService\n(Streams + Strategy)" as REPORT
+    component "RapportService\n(JDBC / SQL direct)" as REPORT
   }
 
   package "Couche asynchrone et réactive" #FFF4E0 {
@@ -38,13 +38,12 @@ package "Backend : Java 21 + Javalin" #EAF6EA {
   package "Couche accès aux données" {
     component "Repository<T, ID>\n(JdbcRepository)" as REPO
     component "Mini-ORM\n(annotations + réflexion)" as ORM
-    component "TransactionManager" as TM
     component "Database\n(HikariCP, Singleton)" as DB_CFG
     component "Flyway\n(migrations)" as FLY
   }
 }
 
-database "PostgreSQL 16\n(Docker)" as PG
+database "PostgreSQL\n(Neon)" as PG
 node "MailHog\n(SMTP de test)" as MAIL
 
 ' ===== Flux principal =====
@@ -56,13 +55,12 @@ API_CLIENT --> SEC : HTTP / JSON
 SEC --> CTRL
 CTRL --> EXC
 CTRL --> SERV
+CTRL --> REPORT
 SERV --> STATE
-SERV --> REPORT
 SERV --> REPO
-SERV --> TM
+REPORT --> DB_CFG : JDBC / SQL
 REPO --> ORM
 REPO --> DB_CFG
-TM --> DB_CFG
 DB_CFG --> PG : JDBC
 FLY --> PG : scripts SQL
 
@@ -78,12 +76,13 @@ SSE_CLIENT --> PAGES
 SCHED --> SERV : détecte les retards
 SERV --> ASYNC
 ASYNC --> MAIL : SMTP
+
 /'
-pour comprendre larchitecture hahia chaque couche oash kadir
-Couche	        :     Rôle	:Concepts Java avancés
-Présentation	: reçoit HTTP, vérifie JWT et rôle, convertit les exceptions en codes HTTP	:Exceptions métier
-Métier	:Règles de gestion, calculs, reporting	: State, Strategy, Streams
-Asynchrone et réactive	: Événements, tâches planifiées, e-mails	: Flow, CompletableFuture, ScheduledExecutorService
-Accès aux données	: SQL, transactions, mapping objet-table	:Généricité, annotations, réflexion, JDBC, try-with-resources
+Couche                      | Rôle                                                                     | Concepts Java avancés
+----------------------------|--------------------------------------------------------------------------|-----------------------------------------------------
+Présentation                | Reçoit HTTP, vérifie JWT et rôle, convertit les exceptions en codes HTTP | Exceptions métier, Javalin filters
+Métier                      | Règles de gestion, calculs, reporting consolidé (RapportService)         | State, JDBC / SQL direct
+Asynchrone et réactive      | Événements, tâches planifiées, e-mails                                   | Flow, CompletableFuture, ScheduledExecutorService
+Accès aux données           | SQL, transactions JDBC dans les services, mapping objet-table            | Généricité, annotations, réflexion, HikariCP
 '/
 @enduml

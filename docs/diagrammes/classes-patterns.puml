@@ -5,88 +5,8 @@ skinparam packageStyle rectangle
 skinparam shadowing false
 hide empty members
 
-' ===================== 1. STATE =====================
-package "Pattern 1 : STATE" <<State>> #E8F1FB {
-  interface FactureState <<State>> {
-    + payer(f : Facture, montant : BigDecimal)
-    + passerEnRetard(f : Facture)
-    + estModifiable() : boolean
-  }
-  class NonPayee <<ConcreteState>>
-  class PartiellementPayee <<ConcreteState>>
-  class Payee <<ConcreteState>>
-  class EnRetard <<ConcreteState>>
-  class Facture <<Context>> {
-    - etat : FactureState
-    + enregistrerPaiement(m : BigDecimal)
-  }
-  FactureState <|.. NonPayee
-  FactureState <|.. PartiellementPayee
-  FactureState <|.. Payee
-  FactureState <|.. EnRetard
-  Facture o--> FactureState : état courant
-}
-note bottom of FactureState
-  <b>Où :</b> cycle de vie de la facture
-  <b>Pourquoi :</b> transitions réglementées (RG7, RG10),
-  évite les if/else, une transition interdite
-  lève une exception.
-end note
-
-' ===================== 2. STRATEGY =====================
-package "Pattern 2 : STRATEGY" <<Strategy>> #EAF6EA {
-  interface Rapport <<Strategy>> {
-    + nom() : String
-    + generer(factures : List) : List
-  }
-  class CaParMois <<ConcreteStrategy>>
-  class TopClients <<ConcreteStrategy>>
-  class CreancesEnRetard <<ConcreteStrategy>>
-  class ReportService <<Context>> {
-    + produire(r : Rapport) : List
-  }
-  Rapport <|.. CaParMois
-  Rapport <|.. TopClients
-  Rapport <|.. CreancesEnRetard
-  ReportService o--> Rapport
-}
-note bottom of Rapport
-  <b>Où :</b> module reporting (Streams)
-  <b>Pourquoi :</b> un algorithme par type de rapport,
-  interchangeable, ajout d'un rapport sans
-  modifier le service (principe ouvert/fermé).
-end note
-
-' ===================== 3. OBSERVER =====================
-package "Pattern 3 : OBSERVER (programmation réactive)" <<Observer>> #FFF4E0 {
-  class EventBus <<Subject>> {
-    - publisher : SubmissionPublisher
-    + publier(e : Evenement)
-    + abonner(s : Subscriber)
-  }
-  interface Evenement
-  class FactureEmise
-  class PaiementRecu
-  class StockSousSeuil
-  interface Subscriber <<Observer>>
-  class AuditSubscriber <<ConcreteObserver>>
-  class SseSubscriber <<ConcreteObserver>>
-  Evenement <|.. FactureEmise
-  Evenement <|.. PaiementRecu
-  Evenement <|.. StockSousSeuil
-  EventBus ..> Evenement : publie
-  Subscriber <|.. AuditSubscriber
-  Subscriber <|.. SseSubscriber
-  EventBus --> Subscriber : notifie
-}
-note bottom of EventBus
-  <b>Où :</b> notifications métier (java.util.concurrent.Flow)
-  <b>Pourquoi :</b> les services ne se connaissent pas,
-  traitement asynchrone, push temps réel vers React (SSE).
-end note
-
-' ===================== 4. SINGLETON =====================
-package "Pattern 4 : SINGLETON" <<Singleton>> #F6EAF6 {
+' ===================== 1. SINGLETON =====================
+package "Pattern 1 : SINGLETON" <<Singleton>> #F6EAF6 {
   class Database <<Singleton>> {
     - {static} dataSource : HikariDataSource
     + {static} getDataSource() : DataSource
@@ -98,8 +18,8 @@ note bottom of Database
   (getDataSource synchronisé).
 end note
 
-' ===================== 5. REPOSITORY =====================
-package "Pattern 5 : REPOSITORY / DAO" <<Repository>> #F0F0F0 {
+' ===================== 2. REPOSITORY =====================
+package "Pattern 2 : REPOSITORY / DAO" <<Repository>> #F0F0F0 {
   interface Repository <<Repository>> {
     + save(t : T) : T
     + findById(id : ID) : Optional

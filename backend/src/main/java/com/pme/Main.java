@@ -34,11 +34,7 @@ import com.pme.controller.StockController;
 import com.pme.controller.UtilisateurController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
-import com.pme.rapport.ChiffreAffairesRapport;
-import com.pme.rapport.FacturesEnRetardRapport;
-import com.pme.rapport.IndicateursRapport;
-import com.pme.rapport.MeilleursClientsRapport;
-import com.pme.rapport.RapportService;
+import com.pme.service.RapportService;
 import com.pme.repository.AdresseClientRepository;
 import com.pme.repository.AuditLogRepository;
 import com.pme.repository.BonLivraisonLigneRepository;
@@ -101,7 +97,6 @@ import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
 import javax.sql.DataSource;
-import java.util.List;
 import java.util.Map;
 
 public class Main {
@@ -242,9 +237,7 @@ public class Main {
         new PaiementController(paiementService).register(app);
         new DepenseController(depenseService).register(app);
         new RelanceController(relanceService).register(app);
-        new RapportController(new RapportService(ds, List.of(
-                new IndicateursRapport(), new ChiffreAffairesRapport(),
-                new MeilleursClientsRapport(), new FacturesEnRetardRapport()))).register(app);
+        new RapportController(new RapportService(ds)).register(app);
         new AvoirController(new AvoirService(ds, auditService), factureService).register(app);
 
         app.start(7070);

@@ -1,7 +1,7 @@
 package com.pme.controller;
 
 import com.pme.exception.AppException;
-import com.pme.rapport.RapportService;
+import com.pme.service.RapportService;
 import io.javalin.Javalin;
 
 import java.util.Locale;
