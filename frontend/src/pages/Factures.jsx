@@ -117,6 +117,26 @@ export default function Factures() {
     });
   }
 
+  // Avoir : quantités saisies par ligne ; rien de saisi = avoir total
+  const [quantitesAvoir, setQuantitesAvoir] = useState({});
+  const [motif, setMotif] = useState("");
+  const avoir = useMutation({
+    mutationFn: (factureId) => {
+      const lignes = Object.fromEntries(
+        Object.entries(quantitesAvoir).filter(([, q]) => Number(q) > 0).map(([id, q]) => [id, Number(q)])
+      );
+      return api(`/api/factures/${factureId}/avoir`, { method: "POST", body: { motif, lignes } });
+    },
+    onSuccess: (a) => {
+      setMessage(`Avoir ${a.numero} émis`);
+      setErreur("");
+      setMotif("");
+      setQuantitesAvoir({});
+      rafraichir();
+    },
+    onError: (e) => { setMessage(""); setErreur(e.message); },
+  });
+
   function supprimerLigne(l) {
     if (window.confirm(`Supprimer la ligne "${l.designation}" ?`)) {
       changerLigne.mutate({ factureId: detailId, ligneId: l.id, method: "DELETE" });
@@ -130,10 +150,13 @@ export default function Factures() {
 
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const aujourdhui = new Date().toISOString().slice(0, 10);
-  const reste = (f) => (Number(f.montantTtc ?? f.totalTtc ?? 0) - Number(f.montantPaye ?? 0)).toFixed(2);
+  const reste = (f) => f.type === "AVOIR" ? "0.00"
+    : (Number(f.montantTtc ?? 0) - Number(f.montantPaye ?? 0) - Number(f.montantAvoir ?? 0)).toFixed(2);
 
   // Une facture peut être envoyée si elle est validée (ni brouillon, ni annulée)
-  const envoyable = (f) => f.statut !== "BROUILLON" && f.statut !== "ANNULEE";
+  const envoyable = (f) => !["BROUILLON", "ANNULEE", "AVOIR_EMIS"].includes(f.statut);
+  const creditable = (f) =>
+    peutEcrire("factures") && ["VALIDEE", "PARTIELLEMENT_PAYEE", "EN_RETARD"].includes(f.statut);
 
   // Commandes livrées qui n'ont pas encore de facture
   const dejaFacturees = new Set((facturesQ.data || []).map((f) => f.commandeId));
@@ -156,7 +179,7 @@ export default function Factures() {
         ? "En retard" : "",
     actions: (
       <>
-        <button onClick={() => { setLigne(null); setDetailId(f.id); }}>Détail</button>{" "}
+        <button onClick={() => { setLigne(null); setMotif(""); setQuantitesAvoir({}); setDetailId(f.id); }}>Détail</button>{" "}
         <button onClick={() => telechargerPdf(f)}>PDF</button>{" "}
         {f.statut === "BROUILLON" && (
           <button onClick={() => valider.mutate(f.id)}>Valider</button>
@@ -242,7 +265,7 @@ export default function Factures() {
             )}{" "}
             <button onClick={() => setDetailId(null)}>Fermer</button>
           </h3>
-          {detailQ.data.statut !== "BROUILLON" && (
+          {!["BROUILLON", "AVOIR_EMIS"].includes(detailQ.data.statut) && (
             <p><i>Facture validée : elle ne peut plus être modifiée. Une correction passe par un avoir.</i></p>
           )}
           <table border="1" cellPadding="6">
@@ -251,6 +274,7 @@ export default function Factures() {
                 <th>Désignation</th><th>Qté</th><th>Prix</th>
                 <th>Remise %</th><th>TVA %</th><th>Total HT</th>
                 {modifiable && <th>Actions</th>}
+                {creditable(detailQ.data) && <th>Qté à créditer</th>}
               </tr>
             </thead>
             <tbody>
@@ -262,6 +286,13 @@ export default function Factures() {
                   <td>{l.remise}</td>
                   <td>{l.tauxTva}</td>
                   <td>{l.totalHt}</td>
+                  {creditable(detailQ.data) && (
+                    <td>
+                      <input type="number" min="0" max={l.quantite} style={{ width: 70 }}
+                             value={quantitesAvoir[l.id] ?? ""}
+                             onChange={(e) => setQuantitesAvoir({ ...quantitesAvoir, [l.id]: e.target.value })} />
+                    </td>
+                  )}
                   {modifiable && (
                     <td>
                       <button onClick={() => setLigne({ ...l })}>Modifier</button>{" "}
@@ -301,6 +332,21 @@ export default function Factures() {
                 Enregistrer
               </button>{" "}
               <button onClick={() => setLigne(null)}>Annuler</button>
+            </p>
+          )}
+          {creditable(detailQ.data) && (
+            <p>
+              <input placeholder="Motif de l'avoir *" value={motif} style={{ width: 260 }}
+                     onChange={(e) => setMotif(e.target.value)} />{" "}
+              <button disabled={!motif.trim() || avoir.isPending}
+                      onClick={() => {
+                        const partiel = Object.values(quantitesAvoir).some((q) => Number(q) > 0);
+                        if (window.confirm(`Émettre un avoir ${partiel ? "partiel" : "TOTAL"} ? Action définitive.`))
+                          avoir.mutate(detailQ.data.id);
+                      }}>
+                Émettre un avoir
+              </button>{" "}
+              <small>Sans quantité saisie : avoir total.</small>
             </p>
           )}
           <p>

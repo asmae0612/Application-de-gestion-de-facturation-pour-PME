@@ -4,10 +4,18 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.pme.controller.RapportController;
+import com.pme.rapport.ChiffreAffairesRapport;
+import com.pme.rapport.FacturesEnRetardRapport;
+import com.pme.rapport.IndicateursRapport;
+import com.pme.rapport.MeilleursClientsRapport;
+import com.pme.rapport.RapportService;
+import java.util.List;
 import com.pme.config.Database;
 import com.pme.controller.AdresseClientController;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
+import com.pme.controller.AvoirController;
 import com.pme.controller.CategorieController;
 import com.pme.controller.ClientController;
 import com.pme.controller.CommandeController;
@@ -64,6 +72,7 @@ import com.pme.security.JwtUtil;
 import com.pme.service.AdresseClientService;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
+import com.pme.service.AvoirService;
 import com.pme.service.CategorieService;
 import com.pme.service.ClientService;
 import com.pme.service.CommandeLigneService;
@@ -86,6 +95,7 @@ import com.pme.service.PaiementService;
 import com.pme.service.PrestationService;
 import com.pme.service.ProduitService;
 import com.pme.service.RelanceService;
+import com.pme.service.RetardScheduler;
 import com.pme.service.ServiceService;
 import com.pme.service.StockService;
 import com.pme.service.UtilisateurService;
@@ -174,9 +184,9 @@ public class Main {
         ContactClientService contactClientService = new ContactClientService(
                 contactClientRepository, clientRepository, ds, auditService);
         CategorieService categorieService = new CategorieService(categorieRepository, auditService);
-        ProduitService produitService = new ProduitService(produitRepository, ds, auditService);
-        ServiceService serviceService = new ServiceService(serviceRepository, ds, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
+        ProduitService produitService = new ProduitService(produitRepository, ds, auditService, stockService);
+        ServiceService serviceService = new ServiceService(serviceRepository, ds, auditService);
 
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
         MailService mailService = new MailService();
@@ -233,6 +243,14 @@ public class Main {
         new PaiementController(paiementService).register(app);
         new DepenseController(depenseService).register(app);
         new RelanceController(relanceService).register(app);
+        new RapportController(new RapportService(ds, List.of(
+                new IndicateursRapport(), new ChiffreAffairesRapport(),
+                new MeilleursClientsRapport(), new FacturesEnRetardRapport()))).register(app);
+        new AvoirController(new AvoirService(ds, auditService), factureService).register(app);
+
+        // RELANCES_AUTO=false : marque les retards sans envoyer d'e-mails
+        boolean envoiActif = !"false".equalsIgnoreCase(System.getenv("RELANCES_AUTO"));
+        new RetardScheduler(ds, relanceService, auditService, envoiActif).demarrer();
 
         app.start(7070);
     }

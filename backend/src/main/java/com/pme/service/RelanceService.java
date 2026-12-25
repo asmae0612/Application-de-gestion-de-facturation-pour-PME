@@ -27,6 +27,8 @@ import java.util.stream.Collectors;
 public class RelanceService {
 
     public static final int NIVEAU_MAX = 3;
+    // Niveau 0 = rappel envoyé avant l'échéance
+    public static final int JOURS_AVANT_ECHEANCE = 3;
     private static final Set<String> CREANCES = Set.of("VALIDEE", "PARTIELLEMENT_PAYEE", "EN_RETARD");
 
     private final FactureRepository factureRepo;
@@ -100,6 +102,42 @@ public class RelanceService {
             envoyees++;
         }
         return envoyees;
+    }
+
+    // ---------- Notification avant échéance ----------
+
+    // Un seul rappel par facture, dans les 3 jours qui précèdent l'échéance
+    public int rappelerEcheancesProches() {
+        LocalDate aujourdhui = LocalDate.now();
+        Map<Integer, Integer> dejaEnvoye = niveauxEnvoyes();
+        int envoyes = 0;
+
+        for (Facture f : factureRepo.findCreances()) {
+            if (f.getDateEcheance() == null || f.getResteAPayer().signum() <= 0) continue;
+            long joursRestants = ChronoUnit.DAYS.between(aujourdhui, f.getDateEcheance());
+            if (joursRestants < 0 || joursRestants > JOURS_AVANT_ECHEANCE) continue;
+            if (dejaEnvoye.containsKey(f.getId())) continue;
+
+            String email = emailRepo.findEmail(f.getClientId());
+            if (email == null || email.isBlank()) continue;
+            String corps = "Bonjour " + emailRepo.findNom(f.getClientId()) + ",\n\n"
+                    + "La facture " + f.getNumero() + " arrive à échéance le " + f.getDateEcheance() + ".\n"
+                    + "Reste à payer : " + f.getResteAPayer() + " DH\n\n"
+                    + "Cordialement,\nService facturation";
+
+            mailService.envoyerAsync(email, "Échéance proche : facture " + f.getNumero(), corps, null, null)
+                    .whenComplete((v, erreur) -> {
+                        if (erreur == null) {
+                            enregistrer(f, 0, "ENVOYEE", "Rappel avant échéance à " + email);
+                            audit.log(null, "RAPPEL_ECHEANCE", "FACTURE", f.getId(),
+                                    "Rappel : " + f.getNumero() + " -> " + email);
+                        } else {
+                            enregistrer(f, 0, "ECHEC", abreger(erreur.getMessage()));
+                        }
+                    });
+            envoyes++;
+        }
+        return envoyes;
     }
 
     // ---------- Relance manuelle (gestionnaire financier) ----------
