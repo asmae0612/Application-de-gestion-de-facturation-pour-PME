@@ -8,10 +8,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
-/**
- * Lit l'e-mail et le nom d'affichage d'un client.
- * Colonnes réelles : client(id, type, nom, prenom, email) et contact_client(client_id, email).
- */
 public class EmailClientRepository {
 
     private final DataSource ds;
@@ -20,7 +16,6 @@ public class EmailClientRepository {
         this.ds = ds;
     }
 
-    // E-mail d'un contact si client professionnel, sinon e-mail du client (avec fallback).
     public String findEmail(int clientId) {
         String sql = """
                 SELECT CASE
@@ -28,7 +23,7 @@ public class EmailClientRepository {
                         COALESCE(
                             (SELECT cc.email FROM contact_client cc
                              WHERE cc.client_id = c.id AND cc.email IS NOT NULL AND TRIM(cc.email) <> ''
-                             ORDER BY cc.id LIMIT 1),
+                             ORDER BY cc.principal DESC, cc.id ASC LIMIT 1),
                             c.email
                         )
                     ELSE
@@ -36,7 +31,7 @@ public class EmailClientRepository {
                             c.email,
                             (SELECT cc.email FROM contact_client cc
                              WHERE cc.client_id = c.id AND cc.email IS NOT NULL AND TRIM(cc.email) <> ''
-                             ORDER BY cc.id LIMIT 1)
+                             ORDER BY cc.principal DESC, cc.id ASC LIMIT 1)
                         )
                 END AS valeur
                 FROM client c
@@ -45,7 +40,6 @@ public class EmailClientRepository {
         return lireTexte(sql, clientId);
     }
 
-    // Nom d'affichage : nom (souvent raison sociale pour un pro) + prénom si présent.
     public String findNom(int clientId) {
         String nom = lireTexte("""
                 SELECT TRIM(COALESCE(nom, '') || ' ' || COALESCE(prenom, '')) AS valeur

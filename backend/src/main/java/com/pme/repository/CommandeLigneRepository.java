@@ -109,7 +109,7 @@ public class CommandeLigneRepository {
         l.setServiceId((Integer) rs.getObject("service_id"));
         l.setDesignation(rs.getString("designation"));
         l.setQuantiteCommandee(rs.getInt("quantite_commandee"));
-        l.setQuantiteLivree(rs.getInt("quantite_livree"));
+        l.setQuantiteLivree((Integer) rs.getObject("quantite_livree"));
         l.setPrixUnitaire(rs.getBigDecimal("prix_unitaire"));
         l.setRemise(rs.getBigDecimal("remise"));
         l.setTauxTva(rs.getBigDecimal("taux_tva"));

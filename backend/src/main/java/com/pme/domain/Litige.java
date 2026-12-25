@@ -1,53 +1,34 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-@Table(name = "litige")
 public class Litige {
 
-    @Id
-    @Column(name = "id")
     private Integer id;
-    @Column(name = "numero")
     private String numero;
-    @Column(name = "facture_id")
     private Integer factureId;
-    @Column(name = "client_id")
+    private Integer commandeId;
     private Integer clientId;
-    @Column(name = "motif")
     private String motif;
-    @Column(name = "description")
     private String description;
-    @Column(name = "statut")
     private String statut = "OUVERT";
-    @Column(name = "montant_conteste")
     private BigDecimal montantConteste;
-    @Column(name = "date_ouverture")
     private LocalDate dateOuverture;
-    @Column(name = "date_resolution")
     private LocalDate dateResolution;
-    @Column(name = "decision")
     private String decision;
-    @Column(name = "ouvert_par")
     private Integer ouvertPar;
-    @Column(name = "created_at")
     private LocalDateTime createdAt;
-    @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
-    // pas de @Column : non stockés, servent au JSON
     private List<LitigePiece> pieces = new ArrayList<>();
     private List<LitigeHistorique> historique = new ArrayList<>();
 
-    public Litige() {}
+    public Litige() {
+    }
 
     public Integer getId() { return id; }
     public void setId(Integer id) { this.id = id; }
@@ -55,6 +36,8 @@ public class Litige {
     public void setNumero(String numero) { this.numero = numero; }
     public Integer getFactureId() { return factureId; }
     public void setFactureId(Integer factureId) { this.factureId = factureId; }
+    public Integer getCommandeId() { return commandeId; }
+    public void setCommandeId(Integer commandeId) { this.commandeId = commandeId; }
     public Integer getClientId() { return clientId; }
     public void setClientId(Integer clientId) { this.clientId = clientId; }
     public String getMotif() { return motif; }
