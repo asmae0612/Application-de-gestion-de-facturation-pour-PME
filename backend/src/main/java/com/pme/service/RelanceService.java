@@ -17,17 +17,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * Relances aux clients pour les factures impayées.
- *
- * Deux façons de relancer :
- *  - automatique : le RetardScheduler appelle relancerAutomatiquement() tous les jours ;
- *  - manuel : le gestionnaire financier appelle relancer(factureId) depuis l'API.
- */
 public class RelanceService {
 
+    public static final int NIVEAU_MIN = 0;
     public static final int NIVEAU_MAX = 3;
-    // Niveau 0 = rappel envoyé avant l'échéance
     public static final int JOURS_AVANT_ECHEANCE = 3;
     private static final Set<String> CREANCES = Set.of("VALIDEE", "PARTIELLEMENT_PAYEE", "EN_RETARD");
 
@@ -47,9 +40,6 @@ public class RelanceService {
         this.audit = audit;
     }
 
-    // ---------- Règle des niveaux de relance ----------
-
-    // 1 à 14 jours de retard : niveau 1 ; 15 à 29 jours : niveau 2 ; 30 jours et plus : niveau 3
     public static int niveauPourRetard(long joursDeRetard) {
         if (joursDeRetard <= 0) return 0;
         if (joursDeRetard < 15) return 1;
@@ -57,17 +47,12 @@ public class RelanceService {
         return NIVEAU_MAX;
     }
 
-    // ---------- Lecture ----------
-
     public List<Relance> findAll() {
         return relanceRepo.findAll().stream()
                 .sorted(Comparator.comparing(Relance::getId).reversed())
                 .toList();
     }
 
-    // ---------- Relances automatiques (appelées chaque jour par le RetardScheduler) ----------
-
-    // Envoie la relance du niveau correspondant au retard, une seule fois par niveau et par facture
     public int relancerAutomatiquement() {
         LocalDate aujourdhui = LocalDate.now();
         Map<Integer, Integer> dejaEnvoye = niveauxEnvoyes();
@@ -87,7 +72,6 @@ public class RelanceService {
             }
             String nom = emailRepo.findNom(f.getClientId());
 
-            // Envoi en arrière-plan (CompletableFuture) : le cycle n'attend pas le serveur de mails
             final int niv = niveau;
             mailService.envoyerAsync(email, sujet(f, niveau), corps(nom, f, niveau, jours), null, null)
                     .whenComplete((v, erreur) -> {
@@ -104,9 +88,6 @@ public class RelanceService {
         return envoyees;
     }
 
-    // ---------- Notification avant échéance ----------
-
-    // Un seul rappel par facture, dans les 3 jours qui précèdent l'échéance
     public int rappelerEcheancesProches() {
         LocalDate aujourdhui = LocalDate.now();
         Map<Integer, Integer> dejaEnvoye = niveauxEnvoyes();
@@ -140,9 +121,11 @@ public class RelanceService {
         return envoyes;
     }
 
-    // ---------- Relance manuelle (gestionnaire financier) ----------
-
     public Relance relancer(int factureId, Integer userId) {
+        return relancer(factureId, userId, null, null);
+    }
+
+    public Relance relancer(int factureId, Integer userId, Integer niveauChoisi, String commentairePerso) {
         Facture f = factureRepo.findById(factureId)
                 .orElseThrow(() -> new AppException(404, "Facture introuvable : " + factureId));
         if (!CREANCES.contains(f.getStatut()))
@@ -151,12 +134,21 @@ public class RelanceService {
         if (f.getResteAPayer().signum() <= 0)
             throw new AppException(400, "Cette facture est déjà entièrement payée");
 
+        int niveau;
+        if (niveauChoisi != null) {
+            if (niveauChoisi < NIVEAU_MIN || niveauChoisi > NIVEAU_MAX) {
+                throw new AppException(400, "Niveau de relance invalide (attendu : 0 à " + NIVEAU_MAX + ")");
+            }
+            niveau = niveauChoisi;
+        } else {
+            niveau = Math.min(NIVEAU_MAX, niveauxEnvoyes().getOrDefault(f.getId(), 0) + 1);
+        }
+
         String email = emailRepo.findEmail(f.getClientId());
         if (email == null || email.isBlank())
             throw new AppException(400, "Aucune adresse e-mail pour ce client (ni pour ses contacts)");
         String nom = emailRepo.findNom(f.getClientId());
 
-        int niveau = Math.min(NIVEAU_MAX, niveauxEnvoyes().getOrDefault(f.getId(), 0) + 1);
         long jours = f.getDateEcheance() == null ? 0
                 : ChronoUnit.DAYS.between(f.getDateEcheance(), LocalDate.now());
 
@@ -167,15 +159,17 @@ public class RelanceService {
                     + e.getMessage());
         }
 
-        Relance r = enregistrer(f, niveau, "ENVOYEE", "Relance manuelle à " + email);
+        String baseCommentaire = "Relance manuelle (niveau " + niveau + ") à " + email;
+        String commentaireFinal = (commentairePerso == null || commentairePerso.isBlank())
+                ? baseCommentaire
+                : baseCommentaire + " — " + commentairePerso.trim();
+
+        Relance r = enregistrer(f, niveau, "ENVOYEE", commentaireFinal);
         audit.log(userId, "RELANCER", "FACTURE", f.getId(),
-                "Relance niveau " + niveau + " : " + f.getNumero() + " -> " + email);
+                "Relance manuelle niveau " + niveau + " : " + f.getNumero() + " -> " + email);
         return r;
     }
 
-    // ---------- Méthodes privées ----------
-
-    // facture -> plus haut niveau déjà envoyé avec succès
     private Map<Integer, Integer> niveauxEnvoyes() {
         return relanceRepo.findAll().stream()
                 .filter(r -> "ENVOYEE".equals(r.getStatut()))
@@ -196,6 +190,7 @@ public class RelanceService {
 
     private String sujet(Facture f, int niveau) {
         return switch (niveau) {
+            case 0 -> "Échéance proche : facture " + f.getNumero();
             case 1 -> "Rappel : facture " + f.getNumero() + " arrivée à échéance";
             case 2 -> "2e relance : facture " + f.getNumero() + " impayée";
             default -> "Dernière relance : facture " + f.getNumero() + " impayée";
@@ -205,6 +200,7 @@ public class RelanceService {
     private String corps(String nomClient, Facture f, int niveau, long jours) {
         String retard = jours > 0 ? " (échéance dépassée de " + jours + " jour(s))" : "";
         String ton = switch (niveau) {
+            case 0 -> "Nous vous rappelons que cette facture arrive bientôt à échéance.";
             case 1 -> "Sauf erreur de notre part, nous n'avons pas encore reçu le règlement de cette facture.";
             case 2 -> "Malgré notre précédent rappel, cette facture reste impayée.";
             default -> "Malgré nos relances, cette facture reste impayée. Merci de régulariser sans délai.";
@@ -223,4 +219,3 @@ public class RelanceService {
         return message.length() > 200 ? message.substring(0, 200) : message;
     }
 }
-

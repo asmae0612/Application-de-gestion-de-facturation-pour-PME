@@ -95,8 +95,9 @@ public class FournisseurRepository {
 
     public Fournisseur update(Fournisseur f) {
         String sql = """
-            UPDATE fournisseur SET nom = ?, email = ?, telephone = ?, adresse = ?, ice = ?, actif = ?,
-                   updated_at = CURRENT_TIMESTAMP
+            UPDATE fournisseur
+            SET nom = ?, email = ?, telephone = ?, adresse = ?, ice = ?, actif = ?,
+                updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
             """;
         try (Connection c = ds.getConnection();

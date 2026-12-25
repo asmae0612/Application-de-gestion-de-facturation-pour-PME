@@ -1,19 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
 import { api, apiFichier } from "../api/client";
 import { peutEcrire } from "../roles";
-
-const ligneVide = () => ({
-  typeLigne: "PRODUIT",
-  produitId: "",
-  serviceId: "",
-  designation: "",
-  quantite: 1,
-  prixUnitaire: "",
-  remise: 0,
-  tauxTva: 20,
-});
 
 export default function Factures() {
   const queryClient = useQueryClient();
@@ -24,7 +13,8 @@ export default function Factures() {
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
   const [envoiId, setEnvoiId] = useState(null);
-  const [ligne, setLigne] = useState(null);
+  const [quantitesAvoir, setQuantitesAvoir] = useState({});
+  const [motif, setMotif] = useState("");
 
   const facturesQ = useQuery({
     queryKey: ["factures", filtre],
@@ -33,19 +23,32 @@ export default function Factures() {
   const creancesQ = useQuery({ queryKey: ["creances"], queryFn: () => api("/api/factures/creances") });
   const clientsQ = useQuery({ queryKey: ["clients"], queryFn: () => api("/api/clients") });
   const commandesQ = useQuery({ queryKey: ["commandes"], queryFn: () => api("/api/commandes") });
-  const produitsQ = useQuery({ queryKey: ["produits"], queryFn: () => api("/api/produits") });
-  const servicesQ = useQuery({ queryKey: ["services"], queryFn: () => api("/api/services") });
   const detailQ = useQuery({
     queryKey: ["facture", detailId],
     queryFn: () => api(`/api/factures/${detailId}`),
     enabled: detailId !== null,
   });
 
-  const produits = produitsQ.data || [];
-  const services = servicesQ.data || [];
+  function fermerDetail() {
+    setDetailId(null);
+    setMotif("");
+    setQuantitesAvoir({});
+    setErreur("");
+  }
+
+  useEffect(() => {
+    if (detailId === null) return;
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        fermerDetail();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [detailId]);
 
   function rafraichir() {
-    ["factures", "facture", "creances", "commandes"].forEach((k) =>
+    ["factures", "facture", "creances", "commandes", "audit"].forEach((k) =>
       queryClient.invalidateQueries({ queryKey: [k] })
     );
   }
@@ -77,6 +80,7 @@ export default function Factures() {
     onSuccess: (r) => {
       setMessage(`Facture envoyée à ${r.destinataire}`);
       setErreur("");
+      rafraichir();
     },
     onError: (e) => { setMessage(""); setErreur(e.message); },
     onSettled: () => setEnvoiId(null),
@@ -103,99 +107,12 @@ export default function Factures() {
     }
   }
 
-  const changerLigne = useMutation({
-    mutationFn: ({ factureId, ligneId, method, body }) =>
-      api(`/api/factures/${factureId}/lignes${ligneId ? "/" + ligneId : ""}`, { method, body }),
-    onSuccess: () => {
-      setLigne(null);
-      setErreur("");
-      setMessage("Facture mise à jour");
-      rafraichir();
-    },
-    onError: (e) => { setMessage(""); setErreur(e.message); },
-  });
-
-  function preparerModificationLigne(l) {
-    const estService = Boolean(l.serviceId) || l.typeLigne === "SERVICE" || l.type === "SERVICE";
-    setLigne({
-      ...l,
-      typeLigne: estService ? "SERVICE" : "PRODUIT",
-      produitId: estService ? "" : (l.produitId ?? ""),
-      serviceId: estService ? (l.serviceId ?? "") : "",
-    });
-  }
-
-  function changerTypeLigne(nouveauType) {
-    setLigne((prev) => ({
-      ...prev,
-      typeLigne: nouveauType,
-      produitId: "",
-      serviceId: "",
-      designation: "",
-      prixUnitaire: "",
-    }));
-  }
-
-  function changerArticleLigne(idChoisi) {
-    if (!idChoisi) {
-      setLigne((prev) => ({
-        ...prev,
-        produitId: "",
-        serviceId: "",
-      }));
-      return;
-    }
-
-    if (ligne.typeLigne === "SERVICE") {
-      const srv = services.find((s) => String(s.id) === String(idChoisi));
-      if (!srv) return;
-      setLigne((prev) => ({
-        ...prev,
-        serviceId: srv.id,
-        produitId: null,
-        designation: srv.designation ?? srv.nom ?? "",
-        prixUnitaire: srv.tarif ?? srv.prixUnitaire ?? prev.prixUnitaire,
-        tauxTva: srv.tauxTva ?? srv.tva ?? prev.tauxTva,
-      }));
-    } else {
-      const prd = produits.find((p) => String(p.id) === String(idChoisi));
-      if (!prd) return;
-      setLigne((prev) => ({
-        ...prev,
-        produitId: prd.id,
-        serviceId: null,
-        designation: prd.designation ?? prd.nom ?? "",
-        prixUnitaire: prd.prixVente ?? prd.prixUnitaire ?? prev.prixUnitaire,
-        tauxTva: prd.tauxTva ?? prd.tva ?? prev.tauxTva,
-      }));
-    }
-  }
-
-  function enregistrerLigne() {
-    const estService = ligne.typeLigne === "SERVICE";
-    changerLigne.mutate({
-      factureId: detailId,
-      ligneId: ligne.id,
-      method: ligne.id ? "PUT" : "POST",
-      body: {
-        typeLigne: ligne.typeLigne,
-        produitId: estService ? null : (ligne.produitId ? Number(ligne.produitId) : null),
-        serviceId: estService ? (ligne.serviceId ? Number(ligne.serviceId) : null) : null,
-        designation: ligne.designation,
-        quantite: Number(ligne.quantite),
-        prixUnitaire: Number(ligne.prixUnitaire),
-        remise: Number(ligne.remise || 0),
-        tauxTva: Number(ligne.tauxTva),
-      },
-    });
-  }
-
-  const [quantitesAvoir, setQuantitesAvoir] = useState({});
-  const [motif, setMotif] = useState("");
   const avoir = useMutation({
     mutationFn: (factureId) => {
       const lignes = Object.fromEntries(
-        Object.entries(quantitesAvoir).filter(([, q]) => Number(q) > 0).map(([id, q]) => [id, Number(q)])
+        Object.entries(quantitesAvoir)
+          .map(([id, q]) => [id, Number(q)])
+          .filter(([, q]) => Number.isInteger(q) && q > 0)
       );
       return api(`/api/factures/${factureId}/avoir`, { method: "POST", body: { motif, lignes } });
     },
@@ -209,21 +126,19 @@ export default function Factures() {
     onError: (e) => { setMessage(""); setErreur(e.message); },
   });
 
-  function supprimerLigne(l) {
-    if (window.confirm(`Supprimer la ligne "${l.designation}" ?`)) {
-      changerLigne.mutate({ factureId: detailId, ligneId: l.id, method: "DELETE" });
-    }
-  }
-
-  const modifiable = detailQ.data?.statut === "BROUILLON" && peutEcrire("factures");
-
   if (facturesQ.isLoading) return <p>Chargement...</p>;
   if (facturesQ.error) return <p style={{ color: "red" }}>{facturesQ.error.message}</p>;
 
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const aujourdhui = new Date().toISOString().slice(0, 10);
-  const reste = (f) => f.type === "AVOIR" ? "0.00"
-    : (Number(f.montantTtc ?? 0) - Number(f.montantPaye ?? 0) - Number(f.montantAvoir ?? 0)).toFixed(2);
+  const reste = (f) =>
+    f.type === "AVOIR"
+      ? "0.00"
+      : (
+          Number(f.montantTtc ?? 0) -
+          Number(f.montantPaye ?? 0) -
+          Number(f.montantAvoir ?? 0)
+        ).toFixed(2);
 
   const envoyable = (f) => !["BROUILLON", "ANNULEE", "AVOIR_EMIS"].includes(f.statut);
   const creditable = (f) =>
@@ -234,9 +149,7 @@ export default function Factures() {
     (c) => c.etat === "LIVREE" && !dejaFacturees.has(c.id)
   );
 
-  const totalCreances = (creancesQ.data || []).reduce(
-    (s, f) => s + Number(reste(f)), 0
-  );
+  const totalCreances = (creancesQ.data || []).reduce((s, f) => s + Number(reste(f)), 0);
 
   const rows = facturesQ.data.map((f) => ({
     ...f,
@@ -244,18 +157,30 @@ export default function Factures() {
     ttc: f.montantTtc ?? f.totalTtc,
     restant: reste(f),
     retard:
-      f.dateEcheance && f.dateEcheance < aujourdhui &&
+      f.dateEcheance &&
+      f.dateEcheance < aujourdhui &&
       ["VALIDEE", "PARTIELLEMENT_PAYEE", "EN_RETARD"].includes(f.statut)
-        ? "En retard" : "",
+        ? "En retard"
+        : "",
     actions: (
       <>
-        <button onClick={() => { setLigne(null); setMotif(""); setQuantitesAvoir({}); setDetailId(f.id); }}>Détail</button>{" "}
-        <button onClick={() => telechargerPdf(f)}>PDF</button>{" "}
+        <button
+          type="button"
+          onClick={() => {
+            setMotif("");
+            setQuantitesAvoir({});
+            setErreur("");
+            setDetailId(f.id);
+          }}
+        >
+          Détail
+        </button>{" "}
+        <button type="button" onClick={() => telechargerPdf(f)}>PDF</button>{" "}
         {f.statut === "BROUILLON" && (
-          <button onClick={() => valider.mutate(f.id)}>Valider</button>
+          <button type="button" onClick={() => valider.mutate(f.id)}>Valider</button>
         )}
         {envoyable(f) && (
-          <button onClick={() => lancerEnvoi(f.id)} disabled={envoiId === f.id}>
+          <button type="button" onClick={() => lancerEnvoi(f.id)} disabled={envoiId === f.id}>
             {envoiId === f.id ? "Envoi..." : "Envoyer par e-mail"}
           </button>
         )}
@@ -263,16 +188,19 @@ export default function Factures() {
     ),
   }));
 
-  const couleur = { BROUILLON: "gray", VALIDEE: "blue", PAYEE: "green",
-                    PARTIELLEMENT_PAYEE: "orange", EN_RETARD: "red", ANNULEE: "gray" };
-
-  const catalogueCourant = ligne?.typeLigne === "SERVICE" ? services : produits;
-  const valeurArticle = ligne?.typeLigne === "SERVICE" ? (ligne?.serviceId ?? "") : (ligne?.produitId ?? "");
+  const couleur = {
+    BROUILLON: "gray",
+    VALIDEE: "blue",
+    PAYEE: "green",
+    PARTIELLEMENT_PAYEE: "orange",
+    EN_RETARD: "red",
+    ANNULEE: "gray",
+  };
 
   return (
     <>
       <h1>Factures</h1>
-      {erreur && <p style={{ color: "red" }}>{erreur}</p>}
+      {erreur && detailId === null && <p style={{ color: "red" }}>{erreur}</p>}
       {message && <p style={{ color: "green" }}>{message}</p>}
 
       <p>
@@ -291,9 +219,15 @@ export default function Factures() {
           ))}
         </select>{" "}
         Délai de paiement :{" "}
-        <input type="number" min="0" value={delai} style={{ width: 60 }}
-               onChange={(e) => setDelai(e.target.value)} /> jours{" "}
-        <button onClick={() => creer.mutate()} disabled={!commandeId}>
+        <input
+          type="number"
+          min="0"
+          value={delai}
+          style={{ width: 60 }}
+          onChange={(e) => setDelai(e.target.value)}
+        />{" "}
+        jours{" "}
+        <button type="button" onClick={() => creer.mutate()} disabled={!commandeId}>
           Créer le brouillon
         </button>
       </div>
@@ -325,142 +259,157 @@ export default function Factures() {
         lignes={rows}
       />
 
-      {detailId !== null && detailQ.data && (
-        <div style={{ marginTop: 30 }}>
-          <h3>
-            Détail {detailQ.data.numero}{" "}
-            <span style={{ color: couleur[detailQ.data.statut] }}>({detailQ.data.statut})</span>{" "}
-            <button onClick={() => telechargerPdf(detailQ.data)}>PDF</button>{" "}
-            {envoyable(detailQ.data) && (
-              <button onClick={() => lancerEnvoi(detailQ.data.id)} disabled={envoiId === detailQ.data.id}>
-                {envoiId === detailQ.data.id ? "Envoi..." : "Envoyer par e-mail"}
-              </button>
-            )}{" "}
-            <button onClick={() => setDetailId(null)}>Fermer</button>
-          </h3>
-          {!["BROUILLON", "AVOIR_EMIS"].includes(detailQ.data.statut) && (
-            <p><i>Facture validée : elle ne peut plus être modifiée. Une correction passe par un avoir.</i></p>
-          )}
-          <table border="1" cellPadding="6">
-            <thead>
-              <tr>
-                <th>Désignation</th><th>Qté</th><th>Prix</th>
-                <th>Remise %</th><th>TVA %</th><th>Total HT</th>
-                {modifiable && <th>Actions</th>}
-                {creditable(detailQ.data) && <th>Qté à créditer</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {detailQ.data.lignes.map((l) => (
-                <tr key={l.id}>
-                  <td>{l.designation}</td>
-                  <td>{l.quantite}</td>
-                  <td>{l.prixUnitaire}</td>
-                  <td>{l.remise}</td>
-                  <td>{l.tauxTva}</td>
-                  <td>{l.totalHt}</td>
-                  {creditable(detailQ.data) && (
-                    <td>
-                      <input type="number" min="0" max={l.quantite} style={{ width: 70 }}
-                             value={quantitesAvoir[l.id] ?? ""}
-                             onChange={(e) => setQuantitesAvoir({ ...quantitesAvoir, [l.id]: e.target.value })} />
-                    </td>
-                  )}
-                  {modifiable && (
-                    <td>
-                      <button onClick={() => preparerModificationLigne(l)}>Modifier</button>{" "}
-                      <button onClick={() => supprimerLigne(l)}>Supprimer</button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {modifiable && !ligne && (
-            <p>
-              <button onClick={() => setLigne(ligneVide())}>
-                Ajouter une ligne
-              </button>
-            </p>
-          )}
-          {modifiable && ligne && (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
-              <label>
-                Type{" "}
-                <select value={ligne.typeLigne ?? "PRODUIT"} onChange={(e) => changerTypeLigne(e.target.value)}>
-                  <option value="PRODUIT">Produit</option>
-                  <option value="SERVICE">Service</option>
-                </select>
-              </label>
-
-              <label>
-                Désignation{" "}
-                <select value={valeurArticle} onChange={(e) => changerArticleLigne(e.target.value)}>
-                  <option value="">
-                    {ligne.designation
-                      ? `Libre : ${ligne.designation}`
-                      : ligne.typeLigne === "SERVICE"
-                        ? "-- Choisir un service --"
-                        : "-- Choisir un produit --"}
-                  </option>
-                  {catalogueCourant.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.code ? `${item.code} — ` : ""}
-                      {item.designation ?? item.nom}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {[
-                ["quantite", "Qté", 80],
-                ["prixUnitaire", "Prix", 90],
-                ["remise", "Remise %", 80],
-                ["tauxTva", "TVA %", 80],
-              ].map(([cle, titre, largeur]) => (
-                <label key={cle}>
-                  {titre}{" "}
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={ligne[cle] ?? ""}
-                    style={{ width: largeur }}
-                    onChange={(e) => setLigne({ ...ligne, [cle]: e.target.value })}
-                  />
-                </label>
-              ))}
-
-              <button
-                onClick={enregistrerLigne}
-                disabled={!ligne.designation || !ligne.quantite || ligne.prixUnitaire === "" || changerLigne.isPending}
-              >
-                Enregistrer
-              </button>
-              <button onClick={() => setLigne(null)}>Annuler</button>
+      {detailId !== null && (
+        <div
+          onClick={fermerDetail}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.45)",
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            padding: "28px 16px",
+            overflowY: "auto",
+            zIndex: 1000,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 980,
+              maxHeight: "90vh",
+              overflowY: "auto",
+              padding: 20,
+              borderRadius: 10,
+              background: "#fff",
+              border: "1px solid #d1d5db",
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.2)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <h3 style={{ margin: 0 }}>
+                Détail {detailQ.data?.numero ?? `#${detailId}`}{" "}
+                {detailQ.data?.statut && (
+                  <span style={{ color: couleur[detailQ.data.statut] }}>({detailQ.data.statut})</span>
+                )}
+              </h3>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {detailQ.data && (
+                  <>
+                    <button type="button" onClick={() => telechargerPdf(detailQ.data)}>PDF</button>
+                    {envoyable(detailQ.data) && (
+                      <button
+                        type="button"
+                        onClick={() => lancerEnvoi(detailQ.data.id)}
+                        disabled={envoiId === detailQ.data.id}
+                      >
+                        {envoiId === detailQ.data.id ? "Envoi..." : "Envoyer par e-mail"}
+                      </button>
+                    )}
+                  </>
+                )}
+                <button type="button" onClick={fermerDetail}>Fermer</button>
+              </div>
             </div>
-          )}
-          {creditable(detailQ.data) && (
-            <p>
-              <input placeholder="Motif de l'avoir *" value={motif} style={{ width: 260 }}
-                     onChange={(e) => setMotif(e.target.value)} />{" "}
-              <button disabled={!motif.trim() || avoir.isPending}
+
+            {erreur && <p style={{ color: "red", margin: 0 }}>{erreur}</p>}
+
+            {detailQ.isLoading ? (
+              <p>Chargement du détail...</p>
+            ) : detailQ.data ? (
+              <>
+                <p style={{ margin: 0 }}>
+                  <i>
+                    Les lignes d&apos;une facture proviennent de la commande et ne sont pas modifiables.
+                    {!["BROUILLON", "AVOIR_EMIS"].includes(detailQ.data.statut)
+                      ? " Toute correction passe par un avoir."
+                      : ""}
+                  </i>
+                </p>
+
+                <div style={{ overflowX: "auto" }}>
+                  <table border="1" cellPadding="6" style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr>
+                        <th>Désignation</th><th>Qté</th><th>Prix</th>
+                        <th>Remise %</th><th>TVA %</th><th>Total HT</th>
+                        {creditable(detailQ.data) && <th>Qté à créditer</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detailQ.data.lignes.map((l) => {
+                        const maxCreditable = l.quantiteRestante ?? l.resteAcrediter ?? l.quantite;
+                        return (
+                          <tr key={l.id}>
+                            <td>{l.designation}</td>
+                            <td>{l.quantite}</td>
+                            <td>{l.prixUnitaire}</td>
+                            <td>{l.remise}</td>
+                            <td>{l.tauxTva}</td>
+                            <td>{l.totalHt}</td>
+                            {creditable(detailQ.data) && (
+                              <td>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max={maxCreditable}
+                                  disabled={maxCreditable <= 0}
+                                  style={{ width: 70 }}
+                                  value={quantitesAvoir[l.id] ?? ""}
+                                  onChange={(e) =>
+                                    setQuantitesAvoir({ ...quantitesAvoir, [l.id]: e.target.value })
+                                  }
+                                />
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {creditable(detailQ.data) && (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <input
+                      placeholder="Motif de l'avoir *"
+                      value={motif}
+                      style={{ width: 260 }}
+                      onChange={(e) => setMotif(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      disabled={!motif.trim() || avoir.isPending}
                       onClick={() => {
                         const partiel = Object.values(quantitesAvoir).some((q) => Number(q) > 0);
-                        if (window.confirm(`Émettre un avoir ${partiel ? "partiel" : "TOTAL"} ? Action définitive.`))
+                        if (
+                          window.confirm(
+                            `Émettre un avoir ${partiel ? "partiel" : "TOTAL"} ? Action définitive.`
+                          )
+                        ) {
                           avoir.mutate(detailQ.data.id);
-                      }}>
-                Émettre un avoir
-              </button>{" "}
-              <small>Sans quantité saisie : avoir total.</small>
-            </p>
-          )}
-          <p>
-            HT : <b>{detailQ.data.montantHt ?? detailQ.data.totalHt}</b> | TVA :{" "}
-            <b>{detailQ.data.montantTva ?? detailQ.data.totalTva}</b> | TTC :{" "}
-            <b>{detailQ.data.montantTtc ?? detailQ.data.totalTtc}</b>
-          </p>
+                        }
+                      }}
+                    >
+                      Émettre un avoir
+                    </button>
+                    <small>Sans quantité saisie : avoir total (sur le reliquat non crédité).</small>
+                  </div>
+                )}
+
+                <p style={{ margin: 0 }}>
+                  HT : <b>{detailQ.data.montantHt ?? detailQ.data.totalHt}</b> | TVA :{" "}
+                  <b>{detailQ.data.montantTva ?? detailQ.data.totalTva}</b> | TTC :{" "}
+                  <b>{detailQ.data.montantTtc ?? detailQ.data.totalTtc}</b>
+                </p>
+              </>
+            ) : null}
+          </div>
         </div>
       )}
     </>

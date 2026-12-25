@@ -7,12 +7,11 @@ import { peutEcrire } from "../roles";
 
 const formVide = () => ({
   categorie: "",
-  dateDepense: new Date().toLocaleDateString("en-CA"), // AAAA-MM-JJ, heure locale
+  dateDepense: new Date().toLocaleDateString("en-CA"),
   montantHt: "",
   montantTva: "",
   statut: "EN_ATTENTE",
   fournisseurId: "",
-  factureId: "",
   description: "",
 });
 
@@ -36,10 +35,6 @@ export default function Depenses() {
     queryKey: ["fournisseurs"],
     queryFn: () => api("/api/fournisseurs"),
   });
-  const { data: factures = [] } = useQuery({
-    queryKey: ["factures"],
-    queryFn: () => api("/api/factures"),
-  });
 
   function reinitialiser() {
     setForm(formVide());
@@ -49,6 +44,7 @@ export default function Depenses() {
 
   function rafraichir() {
     queryClient.invalidateQueries({ queryKey: ["depenses"] });
+    queryClient.invalidateQueries({ queryKey: ["audit"] });
   }
 
   const enregistrer = useMutation({
@@ -61,7 +57,6 @@ export default function Depenses() {
           montantHt: Number(form.montantHt),
           montantTva: Number(form.montantTva || 0),
           fournisseurId: form.fournisseurId ? Number(form.fournisseurId) : null,
-          factureId: form.factureId ? Number(form.factureId) : null,
         },
       }),
     onSuccess: () => {
@@ -90,9 +85,19 @@ export default function Depenses() {
       montantTva: d.montantTva,
       statut: d.statut,
       fournisseurId: d.fournisseurId ?? "",
-      factureId: d.factureId ?? "",
       description: d.description ?? "",
     });
+  }
+
+  function soumettre(e) {
+    e.preventDefault();
+    const ht = Number(form.montantHt);
+    const tva = Number(form.montantTva || 0);
+    if (!Number.isFinite(ht) || ht <= 0 || !Number.isFinite(tva) || tva < 0) {
+      setErreur("Montants invalides");
+      return;
+    }
+    enregistrer.mutate();
   }
 
   const champ = (nom) => ({
@@ -138,10 +143,7 @@ export default function Depenses() {
 
       {ecriture && (
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            enregistrer.mutate();
-          }}
+          onSubmit={soumettre}
           style={{ marginBottom: 18, padding: 14, border: "1px solid #e5e7eb", borderRadius: 8 }}
         >
           <h3 style={{ marginTop: 0 }}>{editionId ? "Modifier la dépense" : "Nouvelle dépense"}</h3>
@@ -157,16 +159,10 @@ export default function Depenses() {
             <select {...champ("fournisseurId")}>
               <option value="">-- Fournisseur --</option>
               {fournisseurs
-                .filter((f) => f.actif || f.id === form.fournisseurId)
+                .filter((f) => f.actif || f.id === Number(form.fournisseurId))
                 .map((f) => (
                   <option key={f.id} value={f.id}>{f.nom}</option>
                 ))}
-            </select>
-            <select {...champ("factureId")}>
-              <option value="">-- Facture liée --</option>
-              {factures.map((f) => (
-                <option key={f.id} value={f.id}>{f.numero ?? `#${f.id}`}</option>
-              ))}
             </select>
             <input placeholder="Description" style={{ width: 240 }} {...champ("description")} />
             <button type="submit" disabled={enregistrer.isPending}>

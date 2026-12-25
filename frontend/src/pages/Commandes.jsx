@@ -74,10 +74,27 @@ export default function Commandes() {
     }
   }, [livraisonId, adressesQ.data, clientLivraisonId, clientsQ.data]);
 
+  useEffect(() => {
+    if (detailId === null) return;
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        setDetailId(null);
+        setLivraisonId(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [detailId]);
+
   function rafraichir() {
-    ["commandes", "commande", "bons", "prestations", "produits", "services"].forEach((k) =>
+    ["commandes", "commande", "bons", "prestations", "produits", "services", "audit"].forEach((k) =>
       queryClient.invalidateQueries({ queryKey: [k] })
     );
+  }
+
+  function fermerDetail() {
+    setDetailId(null);
+    setLivraisonId(null);
   }
 
   const creer = useMutation({
@@ -192,13 +209,16 @@ export default function Commandes() {
       client: nomClient(c.clientId),
       actions: (
         <>
-          <button onClick={() => setDetailId(c.id)}>Détail</button>{" "}
+          <button type="button" onClick={() => setDetailId(c.id)}>Détail</button>{" "}
           {(SUIVANTS[c.etat] || []).map(([etat, libelle]) => (
-            <button key={etat} onClick={() => changerEtat.mutate({ id: c.id, etat })}>{libelle}</button>
+            <button key={etat} type="button" onClick={() => changerEtat.mutate({ id: c.id, etat })}>
+              {libelle}
+            </button>
           ))}
           {afficherLivrer && (
             <>
               <button
+                type="button"
                 onClick={() => {
                   setAdresse("");
                   setQuantites({});
@@ -213,6 +233,7 @@ export default function Commandes() {
           )}
           {afficherPrestations && (
             <button
+              type="button"
               onClick={() => {
                 setLivraisonId(null);
                 setErreur("");
@@ -241,7 +262,7 @@ export default function Commandes() {
   return (
     <>
       <h1>Commandes</h1>
-      {erreur && <p style={{ color: "red" }}>{erreur}</p>}
+      {erreur && !detailId && <p style={{ color: "red" }}>{erreur}</p>}
       {message && <p style={{ color: "green" }}>{message}</p>}
 
       <div style={{ marginBottom: 20 }}>
@@ -288,7 +309,7 @@ export default function Commandes() {
           onChange={(e) => setQuantite(e.target.value)}
           style={{ width: 70 }}
         />{" "}
-        <button onClick={ajouterLigne}>Ajouter la ligne</button>
+        <button type="button" onClick={ajouterLigne}>Ajouter la ligne</button>
 
         <ul>
           {lignes.map((l, i) => (
@@ -297,12 +318,14 @@ export default function Commandes() {
                 ? `[Produit] ${nomProduit(l.produitId)}`
                 : `[Service] ${nomService(l.serviceId)}`}{" "}
               x {l.quantiteCommandee}{" "}
-              <button onClick={() => setLignes(lignes.filter((_, j) => j !== i))}>Retirer</button>
+              <button type="button" onClick={() => setLignes(lignes.filter((_, j) => j !== i))}>
+                Retirer
+              </button>
             </li>
           ))}
         </ul>
 
-        <button onClick={() => creer.mutate()} disabled={!clientId || lignes.length === 0}>
+        <button type="button" onClick={() => creer.mutate()} disabled={!clientId || lignes.length === 0}>
           Créer la commande
         </button>
       </div>
@@ -319,202 +342,248 @@ export default function Commandes() {
         lignes={rows}
       />
 
-      {detailId !== null && detailQ.data && (
-        <div style={{ marginTop: 30 }}>
-          <h3>
-            Détail {detailQ.data.numero}{" "}
-            <button onClick={() => { setDetailId(null); setLivraisonId(null); }}>Fermer</button>
-          </h3>
-          <table border="1" cellPadding="6">
-            <thead>
-              <tr>
-                <th>Type</th><th>Désignation</th><th>Commandé</th><th>Réalisé / Livré</th>
-                <th>Prix</th><th>Remise %</th><th>Total HT</th><th>État</th><th>Prestation</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lignesDetail.map((l) => {
-                const estService = Boolean(l.serviceId);
-                const realise = l.quantiteLivree ?? 0;
-                const reste = l.quantiteCommandee - realise;
-                const peutValiderPrestation =
-                  estService &&
-                  reste > 0 &&
-                  (detailQ.data.etat === "EN_PREPARATION" ||
-                    detailQ.data.etat === "PARTIELLEMENT_LIVREE");
+      {detailId !== null && (
+        <div
+          onClick={fermerDetail}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.45)",
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            padding: "28px 16px",
+            overflowY: "auto",
+            zIndex: 1000,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 980,
+              maxHeight: "90vh",
+              overflowY: "auto",
+              padding: 20,
+              borderRadius: 10,
+              background: "#fff",
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.2)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0 }}>
+                Détail {detailQ.data?.numero ?? `#${detailId}`}
+                {detailQ.data?.etat ? ` — ${detailQ.data.etat}` : ""}
+              </h3>
+              <button type="button" onClick={fermerDetail}>Fermer</button>
+            </div>
 
-                return (
-                  <tr key={l.id}>
-                    <td>{estService ? "Service" : "Produit"}</td>
-                    <td>{l.designation}</td>
-                    <td>{l.quantiteCommandee}</td>
-                    <td>{realise}</td>
-                    <td>{l.prixUnitaire}</td>
-                    <td>{l.remise}</td>
-                    <td>{l.totalHt}</td>
-                    <td
-                      style={{
-                        color: estService ? (reste === 0 ? "green" : "inherit") : couleurEtat[l.etat],
-                        fontWeight: "bold",
-                      }}
-                    >
-                      {estService ? (reste === 0 ? "Réalisée" : "À réaliser") : l.etat}
-                    </td>
-                    <td>
-                      {peutValiderPrestation ? (
-                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                          <input
-                            type="number"
-                            min="1"
-                            max={reste}
-                            value={quantitesPrestation[l.id] ?? reste}
-                            onChange={(e) =>
-                              setQuantitesPrestation({
-                                ...quantitesPrestation,
-                                [l.id]: e.target.value,
-                              })
-                            }
-                            style={{ width: 65 }}
-                          />
-                          <input
-                            type="text"
-                            placeholder="Compte-rendu / note"
-                            value={descriptionsPrestation[l.id] ?? ""}
-                            onChange={(e) =>
-                              setDescriptionsPrestation({
-                                ...descriptionsPrestation,
-                                [l.id]: e.target.value,
-                              })
-                            }
-                            style={{ width: 160 }}
-                          />
-                          <button
-                            type="button"
-                            disabled={validerPrestation.isPending}
-                            onClick={() => {
-                              const qte = Math.min(
-                                reste,
-                                Math.max(1, Number(quantitesPrestation[l.id] ?? reste))
-                              );
-                              validerPrestation.mutate({
-                                commandeId: detailQ.data.id,
-                                commandeLigneId: l.id,
-                                quantite: qte,
-                                description: descriptionsPrestation[l.id],
-                              });
-                            }}
-                          >
-                            Valider prestation
-                          </button>
-                        </div>
-                      ) : estService ? (
-                        "Prestation validée"
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+            {erreur && <p style={{ color: "red", margin: 0 }}>{erreur}</p>}
 
-          {livraisonId === detailId && lignesProduitsLivrables.length > 0 && (
-            <div style={{ marginTop: 15 }}>
-              <h4>Livrer des produits</h4>
-
-              {adressesQ.data?.length > 0 && (
-                <div style={{ marginBottom: 8 }}>
-                  <select
-                    value={adresse}
-                    onChange={(e) => setAdresse(e.target.value)}
-                    style={{ width: 420 }}
-                  >
-                    <option value="">-- Choisir une adresse du client --</option>
-                    {adressesQ.data.map((a) => {
-                      const txt = formaterAdresse(a);
-                      return (
-                        <option key={a.id} value={txt}>
-                          {txt}{a.parDefaut ? " [Défaut]" : ""}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              )}
-
-              <input
-                placeholder="Adresse de livraison *"
-                value={adresse}
-                onChange={(e) => setAdresse(e.target.value)}
-                style={{ width: 420 }}
-              />
-
-              <table border="1" cellPadding="6" style={{ marginTop: 10 }}>
-                <thead><tr><th>Produit</th><th>Reste</th><th>À livrer</th></tr></thead>
-                <tbody>
-                  {lignesProduitsLivrables.map((l) => {
-                    const reste = l.quantiteCommandee - (l.quantiteLivree ?? 0);
-                    return (
-                      <tr key={l.id}>
-                        <td>{l.designation}</td>
-                        <td>{reste}</td>
-                        <td>
-                          <input
-                            type="number"
-                            min="0"
-                            max={reste}
-                            style={{ width: 70 }}
-                            value={quantites[l.id] ?? ""}
-                            onChange={(e) => setQuantites({ ...quantites, [l.id]: e.target.value })}
-                          />
-                        </td>
+            {detailQ.isLoading ? (
+              <p>Chargement du détail...</p>
+            ) : detailQ.data ? (
+              <>
+                <div style={{ overflowX: "auto" }}>
+                  <table border="1" cellPadding="6" style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr>
+                        <th>Type</th><th>Désignation</th><th>Commandé</th><th>Réalisé / Livré</th>
+                        <th>Prix</th><th>Remise %</th><th>Total HT</th><th>État</th><th>Prestation</th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody>
+                      {lignesDetail.map((l) => {
+                        const estService = Boolean(l.serviceId);
+                        const realise = l.quantiteLivree ?? 0;
+                        const reste = l.quantiteCommandee - realise;
+                        const peutValiderPrestation =
+                          estService &&
+                          reste > 0 &&
+                          (detailQ.data.etat === "EN_PREPARATION" ||
+                            detailQ.data.etat === "PARTIELLEMENT_LIVREE");
 
-              <button
-                onClick={() => livrer.mutate()}
-                disabled={lignesLivraison.length === 0 || !adresse.trim() || livrer.isPending}
-                style={{ marginTop: 10 }}
-              >
-                Valider la livraison
-              </button>{" "}
-              <button onClick={() => setLivraisonId(null)}>Annuler</button>
-            </div>
-          )}
+                        return (
+                          <tr key={l.id}>
+                            <td>{estService ? "Service" : "Produit"}</td>
+                            <td>{l.designation}</td>
+                            <td>{l.quantiteCommandee}</td>
+                            <td>{realise}</td>
+                            <td>{l.prixUnitaire}</td>
+                            <td>{l.remise}</td>
+                            <td>{l.totalHt}</td>
+                            <td
+                              style={{
+                                color: estService ? (reste === 0 ? "green" : "inherit") : couleurEtat[l.etat],
+                                fontWeight: "bold",
+                              }}
+                            >
+                              {estService ? (reste === 0 ? "Réalisée" : "À réaliser") : l.etat}
+                            </td>
+                            <td>
+                              {peutValiderPrestation ? (
+                                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max={reste}
+                                    value={quantitesPrestation[l.id] ?? reste}
+                                    onChange={(e) =>
+                                      setQuantitesPrestation({
+                                        ...quantitesPrestation,
+                                        [l.id]: e.target.value,
+                                      })
+                                    }
+                                    style={{ width: 65 }}
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="Compte-rendu / note"
+                                    value={descriptionsPrestation[l.id] ?? ""}
+                                    onChange={(e) =>
+                                      setDescriptionsPrestation({
+                                        ...descriptionsPrestation,
+                                        [l.id]: e.target.value,
+                                      })
+                                    }
+                                    style={{ width: 160 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={validerPrestation.isPending}
+                                    onClick={() => {
+                                      const qte = Math.min(
+                                        reste,
+                                        Math.max(1, Number(quantitesPrestation[l.id] ?? reste))
+                                      );
+                                      validerPrestation.mutate({
+                                        commandeId: detailQ.data.id,
+                                        commandeLigneId: l.id,
+                                        quantite: qte,
+                                        description: descriptionsPrestation[l.id],
+                                      });
+                                    }}
+                                  >
+                                    Valider prestation
+                                  </button>
+                                </div>
+                              ) : estService ? (
+                                "Prestation validée"
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
-          {bonsQ.data?.length > 0 && (
-            <>
-              <h4>Bons de livraison</h4>
-              <ul>
-                {bonsQ.data.map((b) => (
-                  <li key={b.id}>
-                    {b.numero} - {b.dateLivraison} - {b.adresseLivraison}{" "}
-                    ({b.lignes.map((l) => `ligne ${l.commandeLigneId} : ${l.quantiteLivree}`).join(", ")})
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+                {livraisonId === detailId && lignesProduitsLivrables.length > 0 && (
+                  <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 8, background: "#f9fafb" }}>
+                    <h4 style={{ marginTop: 0 }}>Livrer des produits</h4>
 
-          {lignesServices.length > 0 && prestationsQ.data?.length > 0 && (
-            <div style={{ marginTop: 15 }}>
-              <h4>Prestations réalisées</h4>
-              <ul>
-                {prestationsQ.data.map((p) => (
-                  <li key={p.id}>
-                    <strong>{designationLigne(p.commandeLigneId)}</strong> — {p.datePrestation} — qté{" "}
-                    {p.quantite}
-                    {p.description ? ` — ${p.description}` : ""}
-                    {p.statut ? ` (${p.statut})` : ""}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+                    {adressesQ.data?.length > 0 && (
+                      <div style={{ marginBottom: 8 }}>
+                        <select
+                          value={adresse}
+                          onChange={(e) => setAdresse(e.target.value)}
+                          style={{ width: "100%", maxWidth: 520 }}
+                        >
+                          <option value="">-- Choisir une adresse du client --</option>
+                          {adressesQ.data.map((a) => {
+                            const txt = formaterAdresse(a);
+                            return (
+                              <option key={a.id} value={txt}>
+                                {txt}{a.parDefaut ? " [Défaut]" : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    )}
+
+                    <input
+                      placeholder="Adresse de livraison *"
+                      value={adresse}
+                      onChange={(e) => setAdresse(e.target.value)}
+                      style={{ width: "100%", maxWidth: 520 }}
+                    />
+
+                    <table border="1" cellPadding="6" style={{ marginTop: 10, width: "100%", borderCollapse: "collapse" }}>
+                      <thead><tr><th>Produit</th><th>Reste</th><th>À livrer</th></tr></thead>
+                      <tbody>
+                        {lignesProduitsLivrables.map((l) => {
+                          const reste = l.quantiteCommandee - (l.quantiteLivree ?? 0);
+                          return (
+                            <tr key={l.id}>
+                              <td>{l.designation}</td>
+                              <td>{reste}</td>
+                              <td>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max={reste}
+                                  style={{ width: 70 }}
+                                  value={quantites[l.id] ?? ""}
+                                  onChange={(e) => setQuantites({ ...quantites, [l.id]: e.target.value })}
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+
+                    <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => livrer.mutate()}
+                        disabled={lignesLivraison.length === 0 || !adresse.trim() || livrer.isPending}
+                      >
+                        Valider la livraison
+                      </button>
+                      <button type="button" onClick={() => setLivraisonId(null)}>Annuler</button>
+                    </div>
+                  </div>
+                )}
+
+                {bonsQ.data?.length > 0 && (
+                  <div>
+                    <h4 style={{ margin: "0 0 6px" }}>Bons de livraison</h4>
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {bonsQ.data.map((b) => (
+                        <li key={b.id}>
+                          {b.numero} - {b.dateLivraison} - {b.adresseLivraison}{" "}
+                          ({b.lignes.map((l) => `ligne ${l.commandeLigneId} : ${l.quantiteLivree}`).join(", ")})
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {lignesServices.length > 0 && prestationsQ.data?.length > 0 && (
+                  <div>
+                    <h4 style={{ margin: "0 0 6px" }}>Prestations réalisées</h4>
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {prestationsQ.data.map((p) => (
+                        <li key={p.id}>
+                          <strong>{designationLigne(p.commandeLigneId)}</strong> — {p.datePrestation} — qté{" "}
+                          {p.quantite}
+                          {p.description ? ` — ${p.description}` : ""}
+                          {p.statut ? ` (${p.statut})` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            ) : null}
+          </div>
         </div>
       )}
     </>

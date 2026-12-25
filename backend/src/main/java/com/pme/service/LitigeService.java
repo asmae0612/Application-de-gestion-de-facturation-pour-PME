@@ -33,11 +33,8 @@ public class LitigeService {
 
     public static final Set<String> DECISIONS_AUTORISEES = Set.of(
             "AVOIR_EMIS",
-            "REMISE_ACCORDEE",
             "PAIEMENT_EXIGE",
-            "CLIENT_BLOQUE",
-            "REJETE",
-            "SANS_SUITE"
+            "REJETE"
     );
 
     private final LitigeRepository litigeRepo;

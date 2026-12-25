@@ -80,6 +80,29 @@ public class AdresseClientRepository {
         }
         return update(a);
     }
+    public AdresseClient insert(Connection conn, AdresseClient a) throws SQLException {
+        String sql = """
+        INSERT INTO adresse_client (client_id, type, libelle, rue, ville, code_postal, pays, par_defaut)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        RETURNING id
+        """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, a.getClientId());
+            ps.setString(2, a.getType());
+            ps.setString(3, a.getLibelle());
+            ps.setString(4, a.getRue());
+            ps.setString(5, a.getVille());
+            ps.setString(6, a.getCodePostal());
+            ps.setString(7, a.getPays());
+            ps.setBoolean(8, Boolean.TRUE.equals(a.getParDefaut()));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    a.setId(rs.getInt("id"));
+                }
+            }
+            return a;
+        }
+    }
 
     public AdresseClient update(AdresseClient a) {
         String sql = """

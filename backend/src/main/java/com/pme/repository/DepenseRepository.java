@@ -1,6 +1,7 @@
 package com.pme.repository;
 
 import com.pme.domain.Depense;
+import com.pme.exception.RepositoryException;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -26,7 +27,7 @@ public class DepenseRepository {
     public List<Depense> findAll() {
         String sql = """
             SELECT id, numero, fournisseur_id, categorie, date_depense,
-                   montant_ht, montant_tva, montant_ttc, statut, description, created_at, updated_at
+                   montant_ht, montant_tva, montant_ttc, statut, description, created_at
             FROM depense
             ORDER BY date_depense DESC, id DESC
             """;
@@ -39,14 +40,14 @@ public class DepenseRepository {
             }
             return list;
         } catch (SQLException e) {
-            throw new RuntimeException("SQL findAll depense", e);
+            throw new RepositoryException("SQL findAll depense", e);
         }
     }
 
     public Optional<Depense> findById(int id) {
         String sql = """
             SELECT id, numero, fournisseur_id, categorie, date_depense,
-                   montant_ht, montant_tva, montant_ttc, statut, description, created_at, updated_at
+                   montant_ht, montant_tva, montant_ttc, statut, description, created_at
             FROM depense
             WHERE id = ?
             """;
@@ -57,7 +58,7 @@ public class DepenseRepository {
                 return rs.next() ? Optional.of(map(rs)) : Optional.empty();
             }
         } catch (SQLException e) {
-            throw new RuntimeException("SQL findById depense", e);
+            throw new RepositoryException("SQL findById depense", e);
         }
     }
 
@@ -69,14 +70,15 @@ public class DepenseRepository {
                 return rs.next();
             }
         } catch (SQLException e) {
-            throw new RuntimeException("SQL verification fournisseur", e);
+            throw new RepositoryException("SQL verification fournisseur", e);
         }
     }
 
     public Depense insert(Depense d) {
         String sql = """
             INSERT INTO depense (id, numero, fournisseur_id, categorie, date_depense,
-                                 montant_ht, montant_tva, montant_ttc, statut, description, created_at, updated_at)
+                                 montant_ht, montant_tva, montant_ttc, statut, description,
+                                 created_at, updated_at)
             SELECT n, 'DEP-' || CASE WHEN n < 1000 THEN lpad(n::text, 3, '0') ELSE n::text END,
                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             FROM (SELECT nextval(pg_get_serial_sequence('depense', 'id'))::int AS n) s
@@ -90,22 +92,24 @@ public class DepenseRepository {
             ps.setTimestamp(9, Timestamp.valueOf(createdAt));
             ps.setTimestamp(10, Timestamp.valueOf(now));
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                d.setId(rs.getInt("id"));
-                d.setNumero(rs.getString("numero"));
+                if (rs.next()) {
+                    d.setId(rs.getInt("id"));
+                    d.setNumero(rs.getString("numero"));
+                }
             }
             d.setCreatedAt(createdAt);
             return d;
         } catch (SQLException e) {
-            throw new RuntimeException("SQL insert depense", e);
+            throw new RepositoryException("SQL insert depense", e);
         }
     }
 
     public Depense update(Depense d) {
         String sql = """
-            UPDATE depense SET fournisseur_id = ?, categorie = ?, date_depense = ?,
-                   montant_ht = ?, montant_tva = ?, montant_ttc = ?, statut = ?, description = ?,
-                   updated_at = CURRENT_TIMESTAMP
+            UPDATE depense
+            SET fournisseur_id = ?, categorie = ?, date_depense = ?,
+                montant_ht = ?, montant_tva = ?, montant_ttc = ?, statut = ?, description = ?,
+                updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
             """;
         try (Connection c = ds.getConnection();
@@ -115,7 +119,7 @@ public class DepenseRepository {
             ps.executeUpdate();
             return d;
         } catch (SQLException e) {
-            throw new RuntimeException("SQL update depense", e);
+            throw new RepositoryException("SQL update depense", e);
         }
     }
 
@@ -126,7 +130,7 @@ public class DepenseRepository {
             ps.setInt(1, id);
             ps.executeUpdate();
         } catch (SQLException e) {
-            throw new RuntimeException("SQL annuler depense", e);
+            throw new RepositoryException("SQL annuler depense", e);
         }
     }
 
