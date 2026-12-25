@@ -24,7 +24,6 @@ public class ProduitService {
     private final ProduitRepository repo;
     private final DataSource ds;
     private final AuditService auditService;
-
     private final StockService stockService;
 
     public ProduitService(ProduitRepository repo, DataSource ds, AuditService auditService,
@@ -63,7 +62,6 @@ public class ProduitService {
         p.setUpdatedAt(now);
         p.setCode("T" + System.nanoTime());
 
-        // Le stock initial passe par un mouvement ENTREE : on insère le produit à 0
         int stockInitial = Boolean.TRUE.equals(p.getGereEnStock()) ? p.getQuantiteStock() : 0;
         if (stockInitial > 0) p.setQuantiteStock(0);
 
@@ -86,11 +84,11 @@ public class ProduitService {
                 }
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
-                conn.rollback();
+                rollbackQuietly(conn);
                 if (e instanceof AppException ae) throw ae;
                 throw new AppException(500, "Erreur SQL creation produit");
             } finally {
-                conn.setAutoCommit(true);
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
             throw new AppException(500, "Erreur connexion SQL");
@@ -102,7 +100,6 @@ public class ProduitService {
     }
 
     public Produit update(int id, Produit data, Integer userId) {
-        // La quantité en stock n'est pas modifiable ici : elle change uniquement par un mouvement
         List<String> changements = new ArrayList<>();
         Produit saved;
         try (Connection conn = ds.getConnection()) {
@@ -144,11 +141,11 @@ public class ProduitService {
                 saved = repo.save(conn, p);
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
-                conn.rollback();
+                rollbackQuietly(conn);
                 if (e instanceof AppException ae) throw ae;
                 throw new AppException(500, "Erreur SQL mise a jour produit");
             } finally {
-                conn.setAutoCommit(true);
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
             throw new AppException(500, "Erreur connexion SQL");
@@ -159,7 +156,6 @@ public class ProduitService {
         return saved;
     }
 
-    // Ajoute "champ: ancien -> nouveau" si la valeur a changé
     private static void noter(List<String> changements, String champ, Object ancien, Object nouveau) {
         boolean identique = ancien instanceof BigDecimal a && nouveau instanceof BigDecimal n
                 ? a.compareTo(n) == 0
@@ -180,11 +176,11 @@ public class ProduitService {
                 repo.save(conn, p);
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
-                conn.rollback();
+                rollbackQuietly(conn);
                 if (e instanceof AppException ae) throw ae;
                 throw new AppException(500, "Erreur SQL desactivation produit");
             } finally {
-                conn.setAutoCommit(true);
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
             throw new AppException(500, "Erreur connexion SQL");
@@ -260,5 +256,19 @@ public class ProduitService {
                 remisePct.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)
         );
         return prixUnitaire.multiply(facteur).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private void rollbackQuietly(Connection conn) {
+        try {
+            conn.rollback();
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void resetAutoCommitQuietly(Connection conn) {
+        try {
+            conn.setAutoCommit(true);
+        } catch (SQLException ignored) {
+        }
     }
 }

@@ -1,40 +1,21 @@
 package com.pme.domain;
 
-import com.pme.orm.Column;
-import com.pme.orm.Id;
-import com.pme.orm.Table;
-
 import java.time.LocalDateTime;
 
-@Table(name = "mouvement_stock")
 public class MouvementStock {
 
-    @Id
-    @Column(name = "id")
     private Integer id;
-
-    @Column(name = "produit_id")
     private Integer produitId;
-
-    @Column(name = "date_mouvement")
     private LocalDateTime dateMouvement = LocalDateTime.now();
-
-    @Column(name = "nature")
     private String nature; // ENTREE, SORTIE, RETOUR, AJUSTEMENT
-
-    @Column(name = "quantite")
     private Integer quantite;
-
-    @Column(name = "reference_type")
+    private Boolean commercialisable = true;
     private String referenceType; // COMMANDE, LIVRAISON, RETOUR, INVENTAIRE
-
-    @Column(name = "reference_id")
     private Integer referenceId;
-
-    @Column(name = "commentaire")
     private String commentaire;
 
-    public MouvementStock() {}
+    public MouvementStock() {
+    }
 
     public Integer getId() { return id; }
     public void setId(Integer id) { this.id = id; }
@@ -46,6 +27,8 @@ public class MouvementStock {
     public void setNature(String nature) { this.nature = nature; }
     public Integer getQuantite() { return quantite; }
     public void setQuantite(Integer quantite) { this.quantite = quantite; }
+    public Boolean getCommercialisable() { return commercialisable; }
+    public void setCommercialisable(Boolean commercialisable) { this.commercialisable = commercialisable; }
     public String getReferenceType() { return referenceType; }
     public void setReferenceType(String referenceType) { this.referenceType = referenceType; }
     public Integer getReferenceId() { return referenceId; }

@@ -74,8 +74,6 @@ public class DepenseService {
             throw new AppException(400, "Statut invalide : EN_ATTENTE, PAYEE ou ANNULEE");
         if (d.getFournisseurId() != null && !repo.fournisseurExiste(d.getFournisseurId()))
             throw new AppException(400, "Fournisseur introuvable : " + d.getFournisseurId());
-        if (d.getFactureId() != null && !repo.factureExiste(d.getFactureId()))
-            throw new AppException(400, "Facture introuvable : " + d.getFactureId());
     }
 
     private void tracer(Integer userId, String action, Depense d) {

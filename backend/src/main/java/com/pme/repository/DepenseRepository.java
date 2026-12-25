@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -23,7 +24,12 @@ public class DepenseRepository {
     }
 
     public List<Depense> findAll() {
-        String sql = "SELECT * FROM depense ORDER BY date_depense DESC, id DESC";
+        String sql = """
+            SELECT id, numero, fournisseur_id, categorie, date_depense,
+                   montant_ht, montant_tva, montant_ttc, statut, description, created_at, updated_at
+            FROM depense
+            ORDER BY date_depense DESC, id DESC
+            """;
         try (Connection c = ds.getConnection();
              PreparedStatement ps = c.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -38,8 +44,14 @@ public class DepenseRepository {
     }
 
     public Optional<Depense> findById(int id) {
+        String sql = """
+            SELECT id, numero, fournisseur_id, categorie, date_depense,
+                   montant_ht, montant_tva, montant_ttc, statut, description, created_at, updated_at
+            FROM depense
+            WHERE id = ?
+            """;
         try (Connection c = ds.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT * FROM depense WHERE id = ?")) {
+             PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, id);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(map(rs)) : Optional.empty();
@@ -50,32 +62,39 @@ public class DepenseRepository {
     }
 
     public boolean fournisseurExiste(int id) {
-        return existe("SELECT 1 FROM fournisseur WHERE id = ?", id);
+        try (Connection c = ds.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT 1 FROM fournisseur WHERE id = ?")) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("SQL verification fournisseur", e);
+        }
     }
 
-    public boolean factureExiste(int id) {
-        return existe("SELECT 1 FROM facture WHERE id = ?", id);
-    }
-
-    // L'id est reservé dans la sequence pour construire le numero avant l'insertion
     public Depense insert(Depense d) {
         String sql = """
-            INSERT INTO depense (id, numero, fournisseur_id, facture_id, categorie, date_depense,
-                                 montant_ht, montant_tva, montant_ttc, statut, description, created_at)
+            INSERT INTO depense (id, numero, fournisseur_id, categorie, date_depense,
+                                 montant_ht, montant_tva, montant_ttc, statut, description, created_at, updated_at)
             SELECT n, 'DEP-' || CASE WHEN n < 1000 THEN lpad(n::text, 3, '0') ELSE n::text END,
                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             FROM (SELECT nextval(pg_get_serial_sequence('depense', 'id'))::int AS n) s
             RETURNING id, numero
             """;
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime createdAt = d.getCreatedAt() != null ? d.getCreatedAt() : now;
         try (Connection c = ds.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             remplir(ps, d);
-            ps.setTimestamp(10, Timestamp.valueOf(d.getCreatedAt()));
+            ps.setTimestamp(9, Timestamp.valueOf(createdAt));
+            ps.setTimestamp(10, Timestamp.valueOf(now));
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 d.setId(rs.getInt("id"));
                 d.setNumero(rs.getString("numero"));
             }
+            d.setCreatedAt(createdAt);
             return d;
         } catch (SQLException e) {
             throw new RuntimeException("SQL insert depense", e);
@@ -84,7 +103,7 @@ public class DepenseRepository {
 
     public Depense update(Depense d) {
         String sql = """
-            UPDATE depense SET fournisseur_id = ?, facture_id = ?, categorie = ?, date_depense = ?,
+            UPDATE depense SET fournisseur_id = ?, categorie = ?, date_depense = ?,
                    montant_ht = ?, montant_tva = ?, montant_ttc = ?, statut = ?, description = ?,
                    updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
@@ -92,7 +111,7 @@ public class DepenseRepository {
         try (Connection c = ds.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             remplir(ps, d);
-            ps.setInt(10, d.getId());
+            ps.setInt(9, d.getId());
             ps.executeUpdate();
             return d;
         } catch (SQLException e) {
@@ -111,28 +130,15 @@ public class DepenseRepository {
         }
     }
 
-    private boolean existe(String sql, int id) {
-        try (Connection c = ds.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        } catch (SQLException e) {
-            throw new RuntimeException("SQL verification depense", e);
-        }
-    }
-
     private void remplir(PreparedStatement ps, Depense d) throws SQLException {
         ps.setObject(1, d.getFournisseurId(), Types.INTEGER);
-        ps.setObject(2, d.getFactureId(), Types.INTEGER);
-        ps.setString(3, d.getCategorie());
-        ps.setDate(4, Date.valueOf(d.getDateDepense()));
-        ps.setBigDecimal(5, d.getMontantHt());
-        ps.setBigDecimal(6, d.getMontantTva());
-        ps.setBigDecimal(7, d.getMontantTtc());
-        ps.setString(8, d.getStatut());
-        ps.setString(9, d.getDescription());
+        ps.setString(2, d.getCategorie());
+        ps.setDate(3, d.getDateDepense() == null ? null : Date.valueOf(d.getDateDepense()));
+        ps.setBigDecimal(4, d.getMontantHt());
+        ps.setBigDecimal(5, d.getMontantTva());
+        ps.setBigDecimal(6, d.getMontantTtc());
+        ps.setString(7, d.getStatut());
+        ps.setString(8, d.getDescription());
     }
 
     private Depense map(ResultSet rs) throws SQLException {
@@ -140,15 +146,16 @@ public class DepenseRepository {
         d.setId(rs.getInt("id"));
         d.setNumero(rs.getString("numero"));
         d.setFournisseurId(rs.getObject("fournisseur_id", Integer.class));
-        d.setFactureId(rs.getObject("facture_id", Integer.class));
         d.setCategorie(rs.getString("categorie"));
-        d.setDateDepense(rs.getDate("date_depense").toLocalDate());
+        Date dateDep = rs.getDate("date_depense");
+        d.setDateDepense(dateDep == null ? null : dateDep.toLocalDate());
         d.setMontantHt(rs.getBigDecimal("montant_ht"));
         d.setMontantTva(rs.getBigDecimal("montant_tva"));
         d.setMontantTtc(rs.getBigDecimal("montant_ttc"));
         d.setStatut(rs.getString("statut"));
         d.setDescription(rs.getString("description"));
-        d.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+        Timestamp cr = rs.getTimestamp("created_at");
+        d.setCreatedAt(cr == null ? null : cr.toLocalDateTime());
         return d;
     }
 }

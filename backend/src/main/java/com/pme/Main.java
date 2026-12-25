@@ -4,13 +4,6 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.pme.controller.RapportController;
-import com.pme.rapport.ChiffreAffairesRapport;
-import com.pme.rapport.FacturesEnRetardRapport;
-import com.pme.rapport.IndicateursRapport;
-import com.pme.rapport.MeilleursClientsRapport;
-import com.pme.rapport.RapportService;
-import java.util.List;
 import com.pme.config.Database;
 import com.pme.controller.AdresseClientController;
 import com.pme.controller.AuditController;
@@ -34,12 +27,18 @@ import com.pme.controller.LivraisonController;
 import com.pme.controller.PaiementController;
 import com.pme.controller.PrestationController;
 import com.pme.controller.ProduitController;
+import com.pme.controller.RapportController;
 import com.pme.controller.RelanceController;
 import com.pme.controller.ServiceController;
 import com.pme.controller.StockController;
 import com.pme.controller.UtilisateurController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
+import com.pme.rapport.ChiffreAffairesRapport;
+import com.pme.rapport.FacturesEnRetardRapport;
+import com.pme.rapport.IndicateursRapport;
+import com.pme.rapport.MeilleursClientsRapport;
+import com.pme.rapport.RapportService;
 import com.pme.repository.AdresseClientRepository;
 import com.pme.repository.AuditLogRepository;
 import com.pme.repository.BonLivraisonLigneRepository;
@@ -103,6 +102,7 @@ import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
 
 import javax.sql.DataSource;
+import java.util.List;
 import java.util.Map;
 
 public class Main {
@@ -187,6 +187,8 @@ public class Main {
 
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
         MailService mailService = new MailService();
+        Runtime.getRuntime().addShutdownHook(new Thread(mailService::close, "mail-shutdown"));
+
         DevisPdfService devisPdfService = new DevisPdfService();
         DevisEnvoiService devisEnvoiService = new DevisEnvoiService(
                 devisService, devisPdfService, mailService, emailClientRepository, auditService);

@@ -64,13 +64,13 @@ public class ServiceService {
                 saved = repo.save(conn, s);
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
-                conn.rollback();
+                rollbackQuietly(conn);
                 e.printStackTrace();
                 if (e instanceof AppException ae) throw ae;
                 String msg = e.getMessage() != null ? e.getMessage() : "Erreur SQL création service";
                 throw new AppException(500, "Erreur SQL création service : " + msg);
             } finally {
-                conn.setAutoCommit(true);
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
             e.printStackTrace();
@@ -114,13 +114,13 @@ public class ServiceService {
                 saved = repo.save(conn, s);
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
-                conn.rollback();
+                rollbackQuietly(conn);
                 e.printStackTrace();
                 if (e instanceof AppException ae) throw ae;
                 String msg = e.getMessage() != null ? e.getMessage() : "Erreur SQL mise à jour service";
                 throw new AppException(500, "Erreur SQL mise à jour service : " + msg);
             } finally {
-                conn.setAutoCommit(true);
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
             e.printStackTrace();
@@ -144,12 +144,12 @@ public class ServiceService {
                 repo.save(conn, s);
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
-                conn.rollback();
+                rollbackQuietly(conn);
                 e.printStackTrace();
                 if (e instanceof AppException ae) throw ae;
                 throw new AppException(500, "Erreur SQL désactivation service");
             } finally {
-                conn.setAutoCommit(true);
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
             e.printStackTrace();
@@ -211,5 +211,19 @@ public class ServiceService {
                         description
                 )
         );
+    }
+
+    private void rollbackQuietly(Connection conn) {
+        try {
+            conn.rollback();
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void resetAutoCommitQuietly(Connection conn) {
+        try {
+            conn.setAutoCommit(true);
+        } catch (SQLException ignored) {
+        }
     }
 }

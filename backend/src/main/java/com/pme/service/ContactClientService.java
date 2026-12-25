@@ -3,6 +3,7 @@ package com.pme.service;
 import com.pme.domain.Client;
 import com.pme.domain.ContactClient;
 import com.pme.exception.AppException;
+import com.pme.exception.RepositoryException;
 import com.pme.repository.ClientRepository;
 import com.pme.repository.ContactClientRepository;
 
@@ -62,12 +63,16 @@ public class ContactClientService {
                 }
                 saved = contactRepo.insert(conn, data);
                 conn.commit();
-            } catch (Exception e) {
-                conn.rollback();
-                throw new RuntimeException("Erreur création contact", e);
+            } catch (RuntimeException | SQLException e) {
+                rollbackQuietly(conn);
+                if (e instanceof AppException ae) throw ae;
+                if (e instanceof RepositoryException re) throw re;
+                throw new AppException(500, "Erreur création contact");
+            } finally {
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Erreur connexion SQL", e);
+            throw new AppException(500, "Erreur connexion SQL");
         }
 
         if (auditService != null) {
@@ -101,12 +106,16 @@ public class ContactClientService {
                 }
                 updated = contactRepo.update(conn, existing);
                 conn.commit();
-            } catch (Exception e) {
-                conn.rollback();
-                throw new RuntimeException("Erreur modification contact", e);
+            } catch (RuntimeException | SQLException e) {
+                rollbackQuietly(conn);
+                if (e instanceof AppException ae) throw ae;
+                if (e instanceof RepositoryException re) throw re;
+                throw new AppException(500, "Erreur modification contact");
+            } finally {
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Erreur connexion SQL", e);
+            throw new AppException(500, "Erreur connexion SQL");
         }
 
         if (auditService != null) {
@@ -145,5 +154,19 @@ public class ContactClientService {
 
     private String nettoyer(String val) {
         return (val == null || val.isBlank()) ? null : val.trim();
+    }
+
+    private void rollbackQuietly(Connection conn) {
+        try {
+            conn.rollback();
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void resetAutoCommitQuietly(Connection conn) {
+        try {
+            conn.setAutoCommit(true);
+        } catch (SQLException ignored) {
+        }
     }
 }
