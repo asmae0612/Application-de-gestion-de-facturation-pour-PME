@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
 import { api } from "../api/client";
@@ -46,6 +46,37 @@ export default function Litiges() {
     queryKey: ["factures"],
     queryFn: () => api("/api/factures"),
   });
+
+  const facturesClient = useMemo(() => {
+    if (!clientId) return [];
+    return (facturesQ.data ?? []).filter(
+      (f) =>
+        String(f.clientId) === String(clientId) &&
+        !["BROUILLON", "ANNULEE"].includes(f.statut)
+    );
+  }, [facturesQ.data, clientId]);
+
+  function handleClientChange(nouveauClientId) {
+    setClientId(nouveauClientId);
+    setFactureId("");
+    setMontantConteste("");
+  }
+
+  function handleFactureChange(nouvelleFactureId) {
+    setFactureId(nouvelleFactureId);
+    const fac = (facturesQ.data ?? []).find(
+      (f) => String(f.id) === String(nouvelleFactureId)
+    );
+    if (fac) {
+      const reste = Math.max(
+        0,
+        Number(fac.montantTtc ?? fac.totalTtc ?? 0) -
+          Number(fac.montantPaye ?? 0) -
+          Number(fac.montantAvoir ?? 0)
+      );
+      setMontantConteste(reste.toFixed(2));
+    }
+  }
 
   function rafraichir() {
     queryClient.invalidateQueries({ queryKey: ["litiges"] });
@@ -206,7 +237,7 @@ export default function Litiges() {
 
       <div style={{ marginBottom: 24 }}>
         <h3>Ouvrir un litige</h3>
-        <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
+        <select value={clientId} onChange={(e) => handleClientChange(e.target.value)}>
           <option value="">-- Client --</option>
           {clientsQ.data?.map((c) => (
             <option key={c.id} value={c.id}>
@@ -215,11 +246,22 @@ export default function Litiges() {
             </option>
           ))}
         </select>{" "}
-        <select value={factureId} onChange={(e) => setFactureId(e.target.value)}>
-          <option value="">-- Facture --</option>
-          {facturesQ.data?.map((f) => (
+        <select
+          value={factureId}
+          onChange={(e) => handleFactureChange(e.target.value)}
+          disabled={!clientId || facturesClient.length === 0}
+        >
+          <option value="">
+            {!clientId
+              ? "-- Choisir un client d'abord --"
+              : facturesClient.length === 0
+                ? "-- Aucune facture pour ce client --"
+                : "-- Facture du client --"}
+          </option>
+          {facturesClient.map((f) => (
             <option key={f.id} value={f.id}>
-              {f.numero ?? `Facture #${f.id}`}
+              {f.numero ?? `Facture #${f.id}`} ({f.statut}) —{" "}
+              {Number(f.montantTtc ?? f.totalTtc ?? 0).toFixed(2)} DH
             </option>
           ))}
         </select>{" "}
