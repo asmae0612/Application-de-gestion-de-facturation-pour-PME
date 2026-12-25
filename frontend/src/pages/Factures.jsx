@@ -4,6 +4,17 @@ import DataTable from "../components/DataTable";
 import { api, apiFichier } from "../api/client";
 import { peutEcrire } from "../roles";
 
+const ligneVide = () => ({
+  typeLigne: "PRODUIT",
+  produitId: "",
+  serviceId: "",
+  designation: "",
+  quantite: 1,
+  prixUnitaire: "",
+  remise: 0,
+  tauxTva: 20,
+});
+
 export default function Factures() {
   const queryClient = useQueryClient();
   const [filtre, setFiltre] = useState("");
@@ -12,8 +23,8 @@ export default function Factures() {
   const [delai, setDelai] = useState(30);
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
-  const [envoiId, setEnvoiId] = useState(null); // facture en cours d'envoi
-  const [ligne, setLigne] = useState(null); // ligne en cours d'ajout ou de modification
+  const [envoiId, setEnvoiId] = useState(null);
+  const [ligne, setLigne] = useState(null);
 
   const facturesQ = useQuery({
     queryKey: ["factures", filtre],
@@ -22,11 +33,16 @@ export default function Factures() {
   const creancesQ = useQuery({ queryKey: ["creances"], queryFn: () => api("/api/factures/creances") });
   const clientsQ = useQuery({ queryKey: ["clients"], queryFn: () => api("/api/clients") });
   const commandesQ = useQuery({ queryKey: ["commandes"], queryFn: () => api("/api/commandes") });
+  const produitsQ = useQuery({ queryKey: ["produits"], queryFn: () => api("/api/produits") });
+  const servicesQ = useQuery({ queryKey: ["services"], queryFn: () => api("/api/services") });
   const detailQ = useQuery({
     queryKey: ["facture", detailId],
     queryFn: () => api(`/api/factures/${detailId}`),
     enabled: detailId !== null,
   });
+
+  const produits = produitsQ.data || [];
+  const services = servicesQ.data || [];
 
   function rafraichir() {
     ["factures", "facture", "creances", "commandes"].forEach((k) =>
@@ -56,7 +72,6 @@ export default function Factures() {
     onError: (e) => { setMessage(""); setErreur(e.message); },
   });
 
-  // Envoie la facture au client par e-mail (PDF en pièce jointe)
   const envoyer = useMutation({
     mutationFn: (id) => api(`/api/factures/${id}/envoyer`, { method: "POST" }),
     onSuccess: (r) => {
@@ -72,7 +87,6 @@ export default function Factures() {
     envoyer.mutate(id);
   }
 
-  // Télécharge le PDF de la facture (la route demande le token)
   async function telechargerPdf(f) {
     try {
       const blob = await apiFichier(`/api/factures/${f.id}/pdf`);
@@ -89,7 +103,6 @@ export default function Factures() {
     }
   }
 
-  // Ajout, modification ou suppression d'une ligne (facture BROUILLON seulement)
   const changerLigne = useMutation({
     mutationFn: ({ factureId, ligneId, method, body }) =>
       api(`/api/factures/${factureId}/lignes${ligneId ? "/" + ligneId : ""}`, { method, body }),
@@ -102,12 +115,72 @@ export default function Factures() {
     onError: (e) => { setMessage(""); setErreur(e.message); },
   });
 
+  function preparerModificationLigne(l) {
+    const estService = Boolean(l.serviceId) || l.typeLigne === "SERVICE" || l.type === "SERVICE";
+    setLigne({
+      ...l,
+      typeLigne: estService ? "SERVICE" : "PRODUIT",
+      produitId: estService ? "" : (l.produitId ?? ""),
+      serviceId: estService ? (l.serviceId ?? "") : "",
+    });
+  }
+
+  function changerTypeLigne(nouveauType) {
+    setLigne((prev) => ({
+      ...prev,
+      typeLigne: nouveauType,
+      produitId: "",
+      serviceId: "",
+      designation: "",
+      prixUnitaire: "",
+    }));
+  }
+
+  function changerArticleLigne(idChoisi) {
+    if (!idChoisi) {
+      setLigne((prev) => ({
+        ...prev,
+        produitId: "",
+        serviceId: "",
+      }));
+      return;
+    }
+
+    if (ligne.typeLigne === "SERVICE") {
+      const srv = services.find((s) => String(s.id) === String(idChoisi));
+      if (!srv) return;
+      setLigne((prev) => ({
+        ...prev,
+        serviceId: srv.id,
+        produitId: null,
+        designation: srv.designation ?? srv.nom ?? "",
+        prixUnitaire: srv.tarif ?? srv.prixUnitaire ?? prev.prixUnitaire,
+        tauxTva: srv.tauxTva ?? srv.tva ?? prev.tauxTva,
+      }));
+    } else {
+      const prd = produits.find((p) => String(p.id) === String(idChoisi));
+      if (!prd) return;
+      setLigne((prev) => ({
+        ...prev,
+        produitId: prd.id,
+        serviceId: null,
+        designation: prd.designation ?? prd.nom ?? "",
+        prixUnitaire: prd.prixVente ?? prd.prixUnitaire ?? prev.prixUnitaire,
+        tauxTva: prd.tauxTva ?? prd.tva ?? prev.tauxTva,
+      }));
+    }
+  }
+
   function enregistrerLigne() {
+    const estService = ligne.typeLigne === "SERVICE";
     changerLigne.mutate({
       factureId: detailId,
       ligneId: ligne.id,
       method: ligne.id ? "PUT" : "POST",
       body: {
+        typeLigne: ligne.typeLigne,
+        produitId: estService ? null : (ligne.produitId ? Number(ligne.produitId) : null),
+        serviceId: estService ? (ligne.serviceId ? Number(ligne.serviceId) : null) : null,
         designation: ligne.designation,
         quantite: Number(ligne.quantite),
         prixUnitaire: Number(ligne.prixUnitaire),
@@ -117,7 +190,6 @@ export default function Factures() {
     });
   }
 
-  // Avoir : quantités saisies par ligne ; rien de saisi = avoir total
   const [quantitesAvoir, setQuantitesAvoir] = useState({});
   const [motif, setMotif] = useState("");
   const avoir = useMutation({
@@ -153,12 +225,10 @@ export default function Factures() {
   const reste = (f) => f.type === "AVOIR" ? "0.00"
     : (Number(f.montantTtc ?? 0) - Number(f.montantPaye ?? 0) - Number(f.montantAvoir ?? 0)).toFixed(2);
 
-  // Une facture peut être envoyée si elle est validée (ni brouillon, ni annulée)
   const envoyable = (f) => !["BROUILLON", "ANNULEE", "AVOIR_EMIS"].includes(f.statut);
   const creditable = (f) =>
     peutEcrire("factures") && ["VALIDEE", "PARTIELLEMENT_PAYEE", "EN_RETARD"].includes(f.statut);
 
-  // Commandes livrées qui n'ont pas encore de facture
   const dejaFacturees = new Set((facturesQ.data || []).map((f) => f.commandeId));
   const aFacturer = (commandesQ.data || []).filter(
     (c) => c.etat === "LIVREE" && !dejaFacturees.has(c.id)
@@ -195,6 +265,9 @@ export default function Factures() {
 
   const couleur = { BROUILLON: "gray", VALIDEE: "blue", PAYEE: "green",
                     PARTIELLEMENT_PAYEE: "orange", EN_RETARD: "red", ANNULEE: "gray" };
+
+  const catalogueCourant = ligne?.typeLigne === "SERVICE" ? services : produits;
+  const valeurArticle = ligne?.typeLigne === "SERVICE" ? (ligne?.serviceId ?? "") : (ligne?.produitId ?? "");
 
   return (
     <>
@@ -295,7 +368,7 @@ export default function Factures() {
                   )}
                   {modifiable && (
                     <td>
-                      <button onClick={() => setLigne({ ...l })}>Modifier</button>{" "}
+                      <button onClick={() => preparerModificationLigne(l)}>Modifier</button>{" "}
                       <button onClick={() => supprimerLigne(l)}>Supprimer</button>
                     </td>
                   )}
@@ -306,33 +379,67 @@ export default function Factures() {
 
           {modifiable && !ligne && (
             <p>
-              <button onClick={() => setLigne({ designation: "", quantite: 1, prixUnitaire: "", remise: 0, tauxTva: 20 })}>
+              <button onClick={() => setLigne(ligneVide())}>
                 Ajouter une ligne
               </button>
             </p>
           )}
           {modifiable && ligne && (
-            <p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 12 }}>
+              <label>
+                Type{" "}
+                <select value={ligne.typeLigne ?? "PRODUIT"} onChange={(e) => changerTypeLigne(e.target.value)}>
+                  <option value="PRODUIT">Produit</option>
+                  <option value="SERVICE">Service</option>
+                </select>
+              </label>
+
+              <label>
+                Désignation{" "}
+                <select value={valeurArticle} onChange={(e) => changerArticleLigne(e.target.value)}>
+                  <option value="">
+                    {ligne.designation
+                      ? `Libre : ${ligne.designation}`
+                      : ligne.typeLigne === "SERVICE"
+                        ? "-- Choisir un service --"
+                        : "-- Choisir un produit --"}
+                  </option>
+                  {catalogueCourant.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.code ? `${item.code} — ` : ""}
+                      {item.designation ?? item.nom}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               {[
-                ["designation", "Désignation", "text"],
-                ["quantite", "Qté", "number"],
-                ["prixUnitaire", "Prix", "number"],
-                ["remise", "Remise %", "number"],
-                ["tauxTva", "TVA %", "number"],
-              ].map(([cle, titre, type]) => (
-                <label key={cle} style={{ marginRight: 10 }}>
+                ["quantite", "Qté", 80],
+                ["prixUnitaire", "Prix", 90],
+                ["remise", "Remise %", 80],
+                ["tauxTva", "TVA %", 80],
+              ].map(([cle, titre, largeur]) => (
+                <label key={cle}>
                   {titre}{" "}
-                  <input type={type} min="0" value={ligne[cle] ?? ""}
-                         style={{ width: type === "text" ? 180 : 80 }}
-                         onChange={(e) => setLigne({ ...ligne, [cle]: e.target.value })} />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={ligne[cle] ?? ""}
+                    style={{ width: largeur }}
+                    onChange={(e) => setLigne({ ...ligne, [cle]: e.target.value })}
+                  />
                 </label>
               ))}
-              <button onClick={enregistrerLigne}
-                      disabled={!ligne.designation || !ligne.quantite || ligne.prixUnitaire === "" || changerLigne.isPending}>
+
+              <button
+                onClick={enregistrerLigne}
+                disabled={!ligne.designation || !ligne.quantite || ligne.prixUnitaire === "" || changerLigne.isPending}
+              >
                 Enregistrer
-              </button>{" "}
+              </button>
               <button onClick={() => setLigne(null)}>Annuler</button>
-            </p>
+            </div>
           )}
           {creditable(detailQ.data) && (
             <p>
