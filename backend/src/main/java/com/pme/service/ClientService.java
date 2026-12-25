@@ -67,9 +67,17 @@ public class ClientService {
                 conn.commit();
                 return c;
             } catch (Exception e) {
-                conn.rollback();
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {
+                }
                 if (e instanceof AppException ae) throw ae;
                 throw new AppException(500, "Erreur création client : " + e.getMessage());
+            } finally {
+                try {
+                    conn.setAutoCommit(true);
+                } catch (SQLException ignored) {
+                }
             }
         } catch (SQLException e) {
             throw new AppException(500, "Erreur connexion SQL : " + e.getMessage());

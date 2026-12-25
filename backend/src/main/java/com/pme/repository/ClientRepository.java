@@ -1,5 +1,7 @@
 package com.pme.repository;
 
+import com.pme.exception.RepositoryException;
+
 import com.pme.domain.Client;
 import com.pme.domain.Commande;
 import com.pme.domain.Facture;
@@ -18,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.math.BigDecimal;
 
 public class ClientRepository {
 
@@ -178,7 +181,9 @@ public class ClientRepository {
     }
 
     public List<Facture> findFacturesByClientId(int clientId) {
-        String sql = "SELECT * FROM facture WHERE client_id = ? ORDER BY id DESC";
+        String sql = "SELECT id, numero, client_id, commande_id, date_emission, date_echeance, statut, "
+                + "total_ht, total_tva, total_ttc, montant_paye "
+                + "FROM facture WHERE client_id = ? ORDER BY id DESC";
         List<Facture> list = new ArrayList<>();
         try (Connection c = ds.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
@@ -190,21 +195,33 @@ public class ClientRepository {
                     f.setNumero(rs.getString("numero"));
                     f.setClientId(rs.getInt("client_id"));
                     f.setCommandeId(rs.getObject("commande_id", Integer.class));
+
                     Date dEmission = rs.getDate("date_emission");
                     if (dEmission != null) f.setDateEmission(dEmission.toLocalDate());
+
                     Date dEcheance = rs.getDate("date_echeance");
                     if (dEcheance != null) f.setDateEcheance(dEcheance.toLocalDate());
+
                     f.setStatut(rs.getString("statut"));
-                    if (rs.getBigDecimal("montant_ht") != null) f.setMontantHt(rs.getBigDecimal("montant_ht"));
-                    if (rs.getBigDecimal("montant_tva") != null) f.setMontantTva(rs.getBigDecimal("montant_tva"));
-                    if (rs.getBigDecimal("montant_ttc") != null) f.setMontantTtc(rs.getBigDecimal("montant_ttc"));
-                    if (rs.getBigDecimal("montant_paye") != null) f.setMontantPaye(rs.getBigDecimal("montant_paye"));
+
+                    BigDecimal totalHt = rs.getBigDecimal("total_ht");
+                    if (totalHt != null) f.setMontantHt(totalHt);
+
+                    BigDecimal totalTva = rs.getBigDecimal("total_tva");
+                    if (totalTva != null) f.setMontantTva(totalTva);
+
+                    BigDecimal totalTtc = rs.getBigDecimal("total_ttc");
+                    if (totalTtc != null) f.setMontantTtc(totalTtc);
+
+                    BigDecimal montantPaye = rs.getBigDecimal("montant_paye");
+                    if (montantPaye != null) f.setMontantPaye(montantPaye);
+
                     list.add(f);
                 }
             }
             return list;
         } catch (SQLException e) {
-            throw new RuntimeException("SQL facture client", e);
+            throw new RepositoryException("SQL facture client", e);
         }
     }
 

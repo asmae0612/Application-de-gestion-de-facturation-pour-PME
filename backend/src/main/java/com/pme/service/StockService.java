@@ -3,7 +3,6 @@ package com.pme.service;
 import com.pme.domain.MouvementStock;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
-import com.pme.orm.Transaction;
 import com.pme.repository.MouvementStockRepository;
 
 import javax.sql.DataSource;
@@ -35,7 +34,22 @@ public class StockService {
 
     // Appelé par le controller : une transaction + une trace d'audit
     public MouvementStock enregistrer(MouvementStock m, Integer userId) {
-        MouvementStock saved = Transaction.run(ds, conn -> enregistrer(conn, m));
+        MouvementStock saved;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                saved = enregistrer(conn, m);
+                conn.commit();
+            } catch (RuntimeException e) {
+                rollbackQuietly(conn);
+                throw e;
+            } finally {
+                resetAutoCommitQuietly(conn);
+            }
+        } catch (SQLException e) {
+            throw new RepositoryException("Erreur transaction mouvement_stock", e);
+        }
+
         audit.log(userId, "MOUVEMENT_STOCK", "PRODUIT", saved.getProduitId(),
                 saved.getNature() + " " + saved.getQuantite());
         return saved;
@@ -48,7 +62,8 @@ public class StockService {
 
         int variation = switch (m.getNature()) {
             case "SORTIE" -> -m.getQuantite();
-            default -> m.getQuantite(); // ENTREE, RETOUR, AJUSTEMENT (déjà signé)
+            case "ENTREE", "RETOUR", "AJUSTEMENT" -> m.getQuantite(); // AJUSTEMENT déjà signé
+            default -> throw new AppException(400, "Nature invalide : " + m.getNature());
         };
 
         if (modifierStock(conn, m.getProduitId(), variation) == 0) {
@@ -57,7 +72,11 @@ public class StockService {
 
         m.setId(null);
         m.setDateMouvement(LocalDateTime.now());
-        return repo.save(conn, m);
+        try {
+            return repo.save(conn, m);
+        } catch (SQLException e) {
+            throw new RepositoryException("Erreur sauvegarde mouvement_stock", e);
+        }
     }
 
     private void verifier(MouvementStock m) {
@@ -97,6 +116,20 @@ public class StockService {
             return ps.executeUpdate();
         } catch (SQLException e) {
             throw new RepositoryException("Erreur de mise à jour du stock", e);
+        }
+    }
+
+    private void rollbackQuietly(Connection conn) {
+        try {
+            conn.rollback();
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void resetAutoCommitQuietly(Connection conn) {
+        try {
+            conn.setAutoCommit(true);
+        } catch (SQLException ignored) {
         }
     }
 }

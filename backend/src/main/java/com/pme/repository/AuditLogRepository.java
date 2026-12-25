@@ -26,7 +26,8 @@ public class AuditLogRepository {
     public AuditLog save(AuditLog log) {
         String sql = """
                 INSERT INTO audit_log (utilisateur_id, action, entite, entite_id, details, adresse_ip, created_at)
-                VALUES (?, ?, ?, ?, CAST(? AS jsonb), ?, ?)                RETURNING id
+                VALUES (?, ?, ?, ?, CAST(? AS jsonb), ?, ?)
+                RETURNING id
                 """;
         LocalDateTime created = log.getCreatedAt() != null
                 ? log.getCreatedAt()
@@ -43,7 +44,6 @@ public class AuditLogRepository {
             log.setCreatedAt(created);
             return log;
         } catch (SQLException e) {
-            // Si utilisateur_id viole une FK (ex: token d'un autre environnement), retente avec NULL
             if (log.getUtilisateurId() != null && "23503".equals(e.getSQLState())) {
                 try (Connection c = ds.getConnection();
                      PreparedStatement ps = c.prepareStatement(sql)) {

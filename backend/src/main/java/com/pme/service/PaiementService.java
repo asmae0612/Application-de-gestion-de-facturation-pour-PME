@@ -63,12 +63,12 @@ public class PaiementService {
         Map<Integer, String> numeros = factureRepo.findAll().stream()
                 .collect(Collectors.toMap(Facture::getId, Facture::getNumero));
         List<PaiementFacture> allocs = allocRepo.findAll().stream()
-                .filter(a -> a.getPaiementId().equals(id)).toList();
+                .filter(a -> id == a.getPaiementId())
+                .toList();
         decorer(p, allocs, numeros);
         return p;
     }
 
-    @SuppressWarnings("unchecked")
     public Paiement enregistrer(Map<String, Object> body, Integer userId) {
         String mode = texte(body, "modePaiement");
         if (mode == null) mode = texte(body, "mode");
@@ -76,15 +76,7 @@ public class PaiementService {
             throw new AppException(400, "Mode invalide : " + MODES);
         final String modeFinal = mode;
 
-        Map<Integer, BigDecimal> demandes = new LinkedHashMap<>();
-        if (body.get("allocations") instanceof List<?> liste) {
-            for (Object o : liste) {
-                Map<String, Object> a = (Map<String, Object>) o;
-                ajouter(demandes, a.get("factureId"), a.get("montant"));
-            }
-        } else {
-            ajouter(demandes, body.get("factureId"), body.get("montant"));
-        }
+        Map<Integer, BigDecimal> demandes = extraireAllocations(body);
         if (demandes.isEmpty()) throw new AppException(400, "Aucune facture à payer");
 
         BigDecimal total = demandes.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -144,11 +136,11 @@ public class PaiementService {
                 saved = p;
                 conn.commit();
             } catch (RuntimeException | SQLException e) {
-                conn.rollback();
+                rollbackQuietly(conn);
                 if (e instanceof AppException ae) throw ae;
                 throw new RepositoryException("Erreur SQL lors de l'enregistrement du paiement", e);
             } finally {
-                conn.setAutoCommit(true);
+                resetAutoCommitQuietly(conn);
             }
         } catch (SQLException e) {
             throw new RepositoryException("Erreur connexion SQL", e);
@@ -159,13 +151,29 @@ public class PaiementService {
         return findById(saved.getId());
     }
 
+    private Map<Integer, BigDecimal> extraireAllocations(Map<String, Object> body) {
+        Map<Integer, BigDecimal> demandes = new LinkedHashMap<>();
+        Object rawAllocations = body.get("allocations");
+        if (rawAllocations instanceof List<?> liste) {
+            for (Object o : liste) {
+                if (!(o instanceof Map<?, ?> map)) {
+                    throw new AppException(400, "Format d'allocation invalide");
+                }
+                ajouter(demandes, map.get("factureId"), map.get("montant"));
+            }
+        } else {
+            ajouter(demandes, body.get("factureId"), body.get("montant"));
+        }
+        return demandes;
+    }
+
     private int appliquerSurFacture(Connection conn, int factureId, BigDecimal montant) {
         String sql = "UPDATE facture SET montant_paye = montant_paye + ?, "
-                + "statut = CASE WHEN montant_paye + ? >= total_ttc - montant_avoir THEN 'PAYEE' "
+                + "statut = CASE WHEN montant_paye + ? >= total_ttc - COALESCE(montant_avoir, 0) THEN 'PAYEE' "
                 + "WHEN date_echeance < CURRENT_DATE THEN 'EN_RETARD' ELSE 'PARTIELLEMENT_PAYEE' END, "
                 + "updated_at = now() "
                 + "WHERE id = ? AND statut IN ('VALIDEE', 'PARTIELLEMENT_PAYEE', 'EN_RETARD') "
-                + "AND montant_paye + ? <= total_ttc - montant_avoir";
+                + "AND montant_paye + ? <= total_ttc - COALESCE(montant_avoir, 0)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setBigDecimal(1, montant);
             ps.setBigDecimal(2, montant);
@@ -205,5 +213,19 @@ public class PaiementService {
     private String texte(Map<String, Object> body, String cle) {
         Object v = body.get(cle);
         return (v == null || v.toString().isBlank()) ? null : v.toString().trim();
+    }
+
+    private void rollbackQuietly(Connection conn) {
+        try {
+            conn.rollback();
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void resetAutoCommitQuietly(Connection conn) {
+        try {
+            conn.setAutoCommit(true);
+        } catch (SQLException ignored) {
+        }
     }
 }

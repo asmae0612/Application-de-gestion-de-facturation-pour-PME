@@ -29,7 +29,6 @@ public class FournisseurService {
     public Fournisseur create(Fournisseur f, Integer userId) {
         verifier(f);
         f.setActif(true);
-        if (f.getPays() == null || f.getPays().isBlank()) f.setPays("Maroc");
         f.setCreatedAt(LocalDateTime.now());
         repo.insert(f);
         tracer(userId, "CREATION", f);
@@ -43,8 +42,6 @@ public class FournisseurService {
         f.setEmail(data.getEmail());
         f.setTelephone(data.getTelephone());
         f.setAdresse(data.getAdresse());
-        f.setVille(data.getVille());
-        if (data.getPays() != null && !data.getPays().isBlank()) f.setPays(data.getPays());
         f.setIce(data.getIce());
         if (data.getActif() != null) f.setActif(data.getActif());
         repo.update(f);

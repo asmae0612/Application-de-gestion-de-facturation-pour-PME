@@ -20,7 +20,12 @@ public class AdresseClientRepository {
     }
 
     public List<AdresseClient> findByClientId(int clientId) {
-        String sql = "SELECT * FROM adresse_client WHERE client_id = ? ORDER BY par_defaut DESC, id ASC";
+        String sql = """
+            SELECT id, client_id, type, libelle, rue, ville, code_postal, pays, par_defaut
+            FROM adresse_client
+            WHERE client_id = ?
+            ORDER BY par_defaut DESC, id ASC
+            """;
         List<AdresseClient> list = new ArrayList<>();
         try (Connection c = ds.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
@@ -37,7 +42,11 @@ public class AdresseClientRepository {
     }
 
     public Optional<AdresseClient> findById(int id) {
-        String sql = "SELECT * FROM adresse_client WHERE id = ?";
+        String sql = """
+            SELECT id, client_id, type, libelle, rue, ville, code_postal, pays, par_defaut
+            FROM adresse_client
+            WHERE id = ?
+            """;
         try (Connection c = ds.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, id);
@@ -50,29 +59,42 @@ public class AdresseClientRepository {
     }
 
     public AdresseClient save(AdresseClient a) {
+        if (a.getId() == null) {
+            String sql = """
+                INSERT INTO adresse_client (client_id, type, libelle, rue, ville, code_postal, pays, par_defaut)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
+                """;
+            try (Connection c = ds.getConnection();
+                 PreparedStatement ps = c.prepareStatement(sql)) {
+                bind(ps, a);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        a.setId(rs.getInt("id"));
+                    }
+                }
+                return a;
+            } catch (SQLException e) {
+                throw new RuntimeException("SQL insert adresse_client", e);
+            }
+        }
+        return update(a);
+    }
+
+    public AdresseClient update(AdresseClient a) {
         String sql = """
-            INSERT INTO adresse_client (client_id, type, libelle, rue, ville, code_postal, pays, par_defaut)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            RETURNING id
+            UPDATE adresse_client
+            SET client_id = ?, type = ?, libelle = ?, rue = ?, ville = ?, code_postal = ?, pays = ?, par_defaut = ?
+            WHERE id = ?
             """;
         try (Connection c = ds.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, a.getClientId());
-            ps.setString(2, a.getType() != null ? a.getType() : "FACTURATION");
-            ps.setString(3, a.getLibelle());
-            ps.setString(4, a.getRue());
-            ps.setString(5, a.getVille());
-            ps.setString(6, a.getCodePostal());
-            ps.setString(7, a.getPays() != null ? a.getPays() : "Maroc");
-            ps.setBoolean(8, Boolean.TRUE.equals(a.getParDefaut()));
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    a.setId(rs.getInt("id"));
-                }
-            }
+            bind(ps, a);
+            ps.setInt(9, a.getId());
+            ps.executeUpdate();
             return a;
         } catch (SQLException e) {
-            throw new RuntimeException("SQL insert adresse_client", e);
+            throw new RuntimeException("SQL update adresse_client", e);
         }
     }
 
@@ -84,6 +106,17 @@ public class AdresseClientRepository {
         } catch (SQLException e) {
             throw new RuntimeException("SQL delete adresse_client", e);
         }
+    }
+
+    private void bind(PreparedStatement ps, AdresseClient a) throws SQLException {
+        ps.setInt(1, a.getClientId());
+        ps.setString(2, a.getType() != null ? a.getType() : "FACTURATION");
+        ps.setString(3, a.getLibelle());
+        ps.setString(4, a.getRue());
+        ps.setString(5, a.getVille());
+        ps.setString(6, a.getCodePostal());
+        ps.setString(7, a.getPays() != null ? a.getPays() : "Maroc");
+        ps.setBoolean(8, Boolean.TRUE.equals(a.getParDefaut()));
     }
 
     private AdresseClient map(ResultSet rs) throws SQLException {

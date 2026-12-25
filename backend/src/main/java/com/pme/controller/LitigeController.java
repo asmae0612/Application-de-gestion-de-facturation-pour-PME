@@ -5,6 +5,7 @@ import com.pme.domain.LitigePiece;
 import com.pme.exception.AppException;
 import com.pme.service.LitigeService;
 import io.javalin.Javalin;
+import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
 
 import java.io.InputStream;
@@ -22,7 +23,7 @@ public class LitigeController {
     }
 
     public void register(Javalin app) {
-        // "factures-eligibles" AVANT "{id}", sinon Javalin le prendrait pour un id
+        // "factures-eligibles" AVANT "{id}"
         app.get("/api/litiges/factures-eligibles", ctx -> ctx.json(service.facturesEligibles()));
 
         app.get("/api/litiges", ctx -> {
@@ -34,35 +35,42 @@ public class LitigeController {
 
         app.get("/api/litiges/{id}", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
-            ctx.json(service.findById(id));
+            Litige litige = service.findById(id)
+                    .orElseThrow(() -> new AppException(404, "Litige introuvable : " + id));
+            ctx.json(litige);
         });
 
-        // Body : {"factureId": 1, "motif": "Colis abîmés", "description": "2 cartons abîmés", "montantConteste": 2000}
-        // (motif et montantConteste sont facultatifs)
         app.post("/api/litiges", ctx -> {
             Litige body = ctx.bodyAsClass(Litige.class);
-            ctx.status(201).json(service.ouvrir(body, extractUserId(ctx)));
+            if (body == null || body.getFactureId() == null) {
+                throw new AppException(400, "factureId obligatoire");
+            }
+            Litige created = service.ouvrir(
+                    body.getFactureId(),
+                    body.getMotif(),
+                    body.getDescription(),
+                    body.getMontantConteste(),
+                    extractUserId(ctx)
+            );
+            ctx.status(201).json(created);
         });
 
-        // Body : {"statut": "RESOLU", "decision": "PAIEMENT_EXIGE", "commentaire": "..."}
         app.patch("/api/litiges/{id}/statut", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             Map<?, ?> body = ctx.bodyAsClass(Map.class);
-            String statut = body.get("statut") != null ? body.get("statut").toString() : null;
-            String decision = body.get("decision") != null ? body.get("decision").toString() : null;
-            String commentaire = body.get("commentaire") != null ? body.get("commentaire").toString() : null;
+            String statut = str(body.get("statut"));
+            String decision = str(body.get("decision"));
+            String commentaire = str(body.get("commentaire"));
             ctx.json(service.changerStatut(id, statut, decision, commentaire, extractUserId(ctx)));
         });
 
-        // Body : {"texte": "Le client a envoyé une photo"}
         app.post("/api/litiges/{id}/commentaires", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             Map<?, ?> body = ctx.bodyAsClass(Map.class);
-            String texte = body.get("texte") != null ? body.get("texte").toString() : null;
+            String texte = str(body.get("texte"));
             ctx.status(201).json(service.commenter(id, texte, extractUserId(ctx)));
         });
 
-        // Postman : Body > form-data, champ "fichier" de type File
         app.post("/api/litiges/{id}/pieces", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             UploadedFile f = ctx.uploadedFile("fichier");
@@ -78,7 +86,6 @@ public class LitigeController {
             ctx.status(201).json(service.ajouterPiece(id, f.filename(), cible.toString(), extractUserId(ctx)));
         });
 
-        // Télécharger une pièce justificative
         app.get("/api/litiges/{id}/pieces/{pieceId}", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             int pieceId = Integer.parseInt(ctx.pathParam("pieceId"));
@@ -90,7 +97,11 @@ public class LitigeController {
         });
     }
 
-    private Integer extractUserId(io.javalin.http.Context ctx) {
+    private String str(Object v) {
+        return v != null ? v.toString() : null;
+    }
+
+    private Integer extractUserId(Context ctx) {
         Object attr = ctx.attribute("userId");
         if (attr instanceof Integer i) {
             return i;
