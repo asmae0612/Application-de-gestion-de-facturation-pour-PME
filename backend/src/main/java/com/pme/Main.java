@@ -4,10 +4,18 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.pme.controller.RapportController;
+import com.pme.rapport.ChiffreAffairesRapport;
+import com.pme.rapport.FacturesEnRetardRapport;
+import com.pme.rapport.IndicateursRapport;
+import com.pme.rapport.MeilleursClientsRapport;
+import com.pme.rapport.RapportService;
+import java.util.List;
 import com.pme.config.Database;
 import com.pme.controller.AdresseClientController;
 import com.pme.controller.AuditController;
 import com.pme.controller.AuthController;
+import com.pme.controller.AvoirController;
 import com.pme.controller.CategorieController;
 import com.pme.controller.ClientController;
 import com.pme.controller.CommandeController;
@@ -24,7 +32,9 @@ import com.pme.controller.FournisseurController;
 import com.pme.controller.LitigeController;
 import com.pme.controller.LivraisonController;
 import com.pme.controller.PaiementController;
+import com.pme.controller.PrestationController;
 import com.pme.controller.ProduitController;
+import com.pme.controller.RelanceController;
 import com.pme.controller.ServiceController;
 import com.pme.controller.StockController;
 import com.pme.controller.UtilisateurController;
@@ -54,6 +64,7 @@ import com.pme.repository.PaiementFactureRepository;
 import com.pme.repository.PaiementRepository;
 import com.pme.repository.PrestationRepository;
 import com.pme.repository.ProduitRepository;
+import com.pme.repository.RelanceRepository;
 import com.pme.repository.ServiceRepository;
 import com.pme.repository.UtilisateurRepository;
 import com.pme.security.AccessManager;
@@ -61,6 +72,7 @@ import com.pme.security.JwtUtil;
 import com.pme.service.AdresseClientService;
 import com.pme.service.AuditService;
 import com.pme.service.AuthService;
+import com.pme.service.AvoirService;
 import com.pme.service.CategorieService;
 import com.pme.service.ClientService;
 import com.pme.service.CommandeLigneService;
@@ -80,15 +92,16 @@ import com.pme.service.LitigeService;
 import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
 import com.pme.service.PaiementService;
+import com.pme.service.PrestationService;
 import com.pme.service.ProduitService;
+import com.pme.service.RelanceService;
+import com.pme.service.RetardScheduler;
 import com.pme.service.ServiceService;
 import com.pme.service.StockService;
 import com.pme.service.UtilisateurService;
 import io.javalin.Javalin;
 import io.javalin.json.JavalinJackson;
-import com.pme.controller.RelanceController;
-import com.pme.repository.RelanceRepository;
-import com.pme.service.RelanceService;
+
 import javax.sql.DataSource;
 import java.util.Map;
 
@@ -127,7 +140,6 @@ public class Main {
 
         app.get("/api/health", ctx -> ctx.json(Map.of("status", "ok")));
 
-        // Repositories
         UtilisateurRepository utilisateurRepository = new UtilisateurRepository(ds);
         AuditLogRepository auditLogRepository = new AuditLogRepository(ds);
         ClientRepository clientRepository = new ClientRepository(ds);
@@ -153,8 +165,8 @@ public class Main {
         PaiementFactureRepository paiementFactureRepository = new PaiementFactureRepository(ds);
         FournisseurRepository fournisseurRepository = new FournisseurRepository(ds);
         DepenseRepository depenseRepository = new DepenseRepository(ds);
+        RelanceRepository relanceRepository = new RelanceRepository(ds);
 
-        // Services
         AuthService authService = new AuthService(utilisateurRepository, jwt);
         authService.creerAdminSiVide();
 
@@ -169,9 +181,9 @@ public class Main {
         ContactClientService contactClientService = new ContactClientService(
                 contactClientRepository, clientRepository, ds, auditService);
         CategorieService categorieService = new CategorieService(categorieRepository, auditService);
-        ProduitService produitService = new ProduitService(produitRepository, ds, auditService);
-        ServiceService serviceService = new ServiceService(serviceRepository, ds, auditService);
         StockService stockService = new StockService(new MouvementStockRepository(ds), ds, auditService);
+        ProduitService produitService = new ProduitService(produitRepository, ds, auditService, stockService);
+        ServiceService serviceService = new ServiceService(serviceRepository, ds, auditService);
 
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
         MailService mailService = new MailService();
@@ -195,12 +207,14 @@ public class Main {
         LivraisonService livraisonService = new LivraisonService(
                 ds, commandeRepository, bonLivraisonRepository, bonLivraisonLigneRepository,
                 prestationRepository, stockService, auditService);
+        PrestationService prestationService = new PrestationService(ds, auditService);
         LitigeService litigeService = new LitigeService(
                 litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
         PaiementService paiementService = new PaiementService(
                 paiementRepository, paiementFactureRepository, factureRepository, ds, auditService);
+        RelanceService relanceService = new RelanceService(
+                factureRepository, relanceRepository, emailClientRepository, mailService, auditService);
 
-        // Contrôleurs
         new AuthController(authService).register(app);
         new AuditController(auditService).register(app);
         new UtilisateurController(utilisateurService).register(app);
@@ -221,13 +235,20 @@ public class Main {
         new FactureLigneController(factureLigneService).register(app);
         new FactureEnvoiController(factureEnvoiService).register(app);
         new LivraisonController(livraisonService).register(app);
+        new PrestationController(prestationService).register(app);
         new LitigeController(litigeService).register(app);
         new PaiementController(paiementService).register(app);
         new DepenseController(depenseService).register(app);
-        RelanceService relanceService = new RelanceService(
-                factureRepository, new RelanceRepository(ds), emailClientRepository,
-                mailService, auditService);
         new RelanceController(relanceService).register(app);
+        new RapportController(new RapportService(ds, List.of(
+                new IndicateursRapport(), new ChiffreAffairesRapport(),
+                new MeilleursClientsRapport(), new FacturesEnRetardRapport()))).register(app);
+        new AvoirController(new AvoirService(ds, auditService), factureService).register(app);
+
+        // RELANCES_AUTO=false : marque les retards sans envoyer d'e-mails
+        boolean envoiActif = !"false".equalsIgnoreCase(System.getenv("RELANCES_AUTO"));
+        new RetardScheduler(ds, relanceService, auditService, envoiActif).demarrer();
+
         app.start(7070);
     }
 }

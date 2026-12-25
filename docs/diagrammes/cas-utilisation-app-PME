@@ -1,0 +1,48 @@
+@startuml
+title Cas d'utilisation - Application de facturation PME
+left to right direction
+
+actor "Administrateur" as AD
+actor "Responsable commercial" as RC
+actor "Agent de facturation" as AF
+actor "Gestionnaire financier" as GF
+actor "Planificateur" as SYS
+
+rectangle "Application de facturation PME" {
+  usecase "S'authentifier" as U0
+  usecase "Gérer utilisateurs\net journal d'audit" as U1
+  usecase "Gérer clients,\nproduits et stock" as U2
+  usecase "Gérer devis" as U3
+  usecase "Gérer commandes\net livraisons" as U4
+  usecase "Émettre une facture" as U5
+  usecase "Émettre un avoir" as U6
+  usecase "Enregistrer un paiement" as U7
+  usecase "Envoyer une relance" as U8
+  usecase "Gérer un litige" as U9
+  usecase "Consulter le reporting" as U10
+  usecase "Détecter les retards" as U11
+}
+
+AD --> U1
+RC --> U2
+RC --> U3
+RC --> U4
+AF --> U5
+AF --> U6
+AF --> U7
+GF --> U7
+GF --> U8
+GF --> U9
+GF --> U10
+SYS --> U11
+
+AD --> U0
+RC --> U0
+AF --> U0
+GF --> U0
+
+U4 ..> U3 : <<include>>
+U5 ..> U4 : <<include>>
+U6 ..> U5 : <<extend>>
+U8 ..> U11 : <<include>>
+@enduml

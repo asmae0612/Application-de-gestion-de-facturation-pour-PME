@@ -82,7 +82,10 @@ public class ServiceService {
     }
 
     public Service update(int id, Service data, Integer userId) {
-        if (data != null && data.getTarif() != null && data.getTarif().compareTo(BigDecimal.ZERO) < 0) {
+        if (data == null) {
+            throw new AppException(400, "Données de mise à jour obligatoires");
+        }
+        if (data.getTarif() != null && data.getTarif().compareTo(BigDecimal.ZERO) < 0) {
             throw new AppException(400, "Le tarif ne peut pas être négatif");
         }
 
@@ -173,7 +176,21 @@ public class ServiceService {
             );
         }
 
-        if (!repo.deleteById(id)) {
+        String categorie = s.getCategorieNom() != null
+                ? s.getCategorieNom()
+                : (s.getCategorieId() == null ? "aucune" : "#" + s.getCategorieId());
+        String description = (s.getDescription() == null || s.getDescription().isBlank())
+                ? "-" : s.getDescription();
+
+        boolean supprime;
+        try {
+            supprime = repo.deleteById(id);
+        } catch (AppException e) {
+            auditService.log(userId, "DELETE_BLOCKED", "SERVICE", id,
+                    "Suppression refusée : service " + s.getCode() + " (" + s.getDesignation() + ") : " + e.getMessage());
+            throw e;
+        }
+        if (!supprime) {
             throw new AppException(404, "Service introuvable : " + id);
         }
 
@@ -183,12 +200,15 @@ public class ServiceService {
                 "SERVICE",
                 id,
                 String.format(
-                        "Suppression service %s (%s) | tarif=%s tva=%s modalite=%s",
+                        "Suppression service %s (%s) | tarif=%s tva=%s modalite=%s catId=%s | categorie=%s | description=%s",
                         s.getCode(),
                         s.getDesignation(),
                         s.getTarif(),
                         s.getTauxTva(),
-                        s.getModaliteFacturation()
+                        s.getModaliteFacturation(),
+                        s.getCategorieId() == null ? "null" : s.getCategorieId(),
+                        categorie,
+                        description
                 )
         );
     }

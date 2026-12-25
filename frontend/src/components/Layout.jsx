@@ -8,6 +8,7 @@ const MENU = [
   { to: "/produits", titre: "Produits", module: "produits" },
   { to: "/services", titre: "Services", module: "services", fallbackModule: "produits" },
   { to: "/categories", titre: "Catégories", module: "categories", fallbackModule: "produits" },
+  { to: "/stock", titre: "Stock", module: "stock" },
   { to: "/devis", titre: "Devis", module: "devis" },
   { to: "/commandes", titre: "Commandes", module: "commandes" },
   { to: "/factures", titre: "Factures", module: "factures" },

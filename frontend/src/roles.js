@@ -11,6 +11,7 @@ export const ROLES = {
     acces: {
       clients: "ecriture",
       produits: "ecriture",
+      stock: "ecriture",
       devis: "ecriture",
       commandes: "ecriture",
       factures: "ecriture",
@@ -34,6 +35,7 @@ export const ROLES = {
     acces: {
       clients: "ecriture",
       produits: "ecriture",
+      stock: "ecriture",
       devis: "ecriture",
       commandes: "ecriture",
     },

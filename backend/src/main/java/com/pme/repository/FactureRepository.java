@@ -151,6 +151,9 @@ public class FactureRepository {
         f.setMontantTva(rs.getBigDecimal("total_tva"));
         f.setMontantTtc(rs.getBigDecimal("total_ttc"));
         f.setMontantPaye(rs.getBigDecimal("montant_paye"));
+        f.setType(rs.getString("type"));
+        f.setFactureOrigineId((Integer) rs.getObject("facture_origine_id"));
+        f.setMontantAvoir(rs.getBigDecimal("montant_avoir"));
         return f;
     }
 }

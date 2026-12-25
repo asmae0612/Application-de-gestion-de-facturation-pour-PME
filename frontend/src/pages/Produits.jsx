@@ -200,7 +200,6 @@ export default function Produits() {
           categorieId: payload.categorieId ? Number(payload.categorieId) : null,
           prixVente: Number(payload.prixVente),
           tauxTva: Number(payload.tauxTva),
-          quantiteStock: Math.max(0, Number(payload.quantiteStock) || 0),
           seuilAlerte: Math.max(0, Number(payload.seuilAlerte) || 0),
           actif: Boolean(payload.actif),
         },
@@ -223,7 +222,6 @@ export default function Produits() {
           categorieId: p.categorieId ?? null,
           prixVente: Number(p.prixVente),
           tauxTva: Number(p.tauxTva ?? 20),
-          quantiteStock: Math.max(0, Number(p.quantiteStock) || 0),
           seuilAlerte: Math.max(0, Number(p.seuilAlerte) || 5),
           actif: true,
         },
@@ -511,7 +509,7 @@ export default function Produits() {
             />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#4b5563" }}>
-            Quantité en stock
+            Stock initial
             <input
               type="number"
               min="0"
@@ -717,12 +715,12 @@ export default function Produits() {
                 />
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                Quantité en stock
+                Quantité en stock (modifiable depuis la page Stock)
                 <input
                   type="number"
-                  min="0"
                   value={edition.quantiteStock}
-                  onChange={(e) => setEdition({ ...edition, quantiteStock: e.target.value })}
+                  readOnly
+                  disabled
                 />
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
