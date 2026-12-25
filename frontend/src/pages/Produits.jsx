@@ -13,10 +13,11 @@ const FORM_INITIAL = {
 };
 
 const STORAGE_RESTAURES_KEY = "produits_audit_restaures_v1";
+const STORAGE_SUPPRIMES_LOCAL_KEY = "produits_supprimes_local_v1";
 
-function chargerIdsRestaures() {
+function chargerJsonArray(key) {
   try {
-    const raw = localStorage.getItem(STORAGE_RESTAURES_KEY);
+    const raw = localStorage.getItem(key);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -24,9 +25,9 @@ function chargerIdsRestaures() {
   }
 }
 
-function sauvegarderIdsRestaures(ids) {
+function sauvegarderJsonArray(key, arr) {
   try {
-    localStorage.setItem(STORAGE_RESTAURES_KEY, JSON.stringify(ids));
+    localStorage.setItem(key, JSON.stringify(arr));
   } catch {
     // ignore storage errors
   }
@@ -96,6 +97,83 @@ function extraireSnapshotDepuisDetails(details) {
   };
 }
 
+function trouverCommandesLiees(produit, commandes) {
+  if (!Array.isArray(commandes) || !produit) return [];
+  const nomLower = String(produit.nom ?? "").trim().toLowerCase();
+  const codeLower = String(produit.code ?? "").trim().toLowerCase();
+
+  return commandes.filter((cmd) => {
+    const lignes = cmd?.lignes ?? cmd?.items ?? cmd?.details ?? [];
+    if (!Array.isArray(lignes)) return false;
+    return lignes.some((l) => {
+      const idMatch =
+        l?.produitId != null && Number(l.produitId) === Number(produit.id);
+      const des = String(l?.designation ?? l?.nom ?? "").trim().toLowerCase();
+      const textMatch =
+        (nomLower && des === nomLower) || (codeLower && des.startsWith(codeLower));
+      return idMatch || textMatch;
+    });
+  });
+}
+
+const kpiCardStyle = {
+  padding: "12px 16px",
+  border: "1px solid #e2e8f0",
+  borderRadius: 10,
+  background: "#f8fafc",
+  minWidth: 150,
+};
+
+const cardStyle = {
+  padding: 16,
+  border: "1px solid #e2e8f0",
+  borderRadius: 10,
+  background: "#ffffff",
+};
+
+const inputStyle = {
+  padding: "7px 10px",
+  borderRadius: 6,
+  border: "1px solid #cbd5e1",
+  fontSize: 13,
+  background: "#fff",
+  boxSizing: "border-box",
+};
+
+const btnBase = {
+  padding: "6px 10px",
+  borderRadius: 6,
+  border: "1px solid #cbd5e1",
+  background: "#fff",
+  color: "#1e293b",
+  fontSize: 12,
+  fontWeight: 500,
+  cursor: "pointer",
+};
+
+const btnPrimary = {
+  ...btnBase,
+  padding: "8px 14px",
+  fontSize: 13,
+  borderColor: "#0f172a",
+  background: "#0f172a",
+  color: "#fff",
+};
+
+const btnDanger = {
+  ...btnBase,
+  borderColor: "#fecaca",
+  background: "#fef2f2",
+  color: "#991b1b",
+};
+
+const btnSuccess = {
+  ...btnBase,
+  borderColor: "#bbf7d0",
+  background: "#f0fdf4",
+  color: "#166534",
+};
+
 export default function Produits() {
   const queryClient = useQueryClient();
 
@@ -105,7 +183,12 @@ export default function Produits() {
   const [filtreCategorieId, setFiltreCategorieId] = useState("");
   const [filtreStockBas, setFiltreStockBas] = useState(false);
   const [afficherHistorique, setAfficherHistorique] = useState(true);
-  const [idsRestaures, setIdsRestaures] = useState(() => chargerIdsRestaures());
+  const [idsRestaures, setIdsRestaures] = useState(() =>
+    chargerJsonArray(STORAGE_RESTAURES_KEY)
+  );
+  const [supprimesLocal, setSupprimesLocal] = useState(() =>
+    chargerJsonArray(STORAGE_SUPPRIMES_LOCAL_KEY)
+  );
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
 
@@ -119,6 +202,12 @@ export default function Produits() {
     queryFn: () => api("/api/categories?actives=true"),
   });
 
+  const { data: commandes = [] } = useQuery({
+    queryKey: ["commandes"],
+    queryFn: () => api("/api/commandes"),
+    retry: false,
+  });
+
   const {
     data: auditLogs = [],
     error: auditError,
@@ -130,28 +219,41 @@ export default function Produits() {
   });
 
   const categoriesProduit = useMemo(
-    () => categories.filter((c) => c.type === "PRODUIT" || c.type === "SERVICE"),
+    () => categories.filter((c) => c.type === "PRODUIT"),
     [categories]
   );
 
   const mapCategories = useMemo(
-    () => new Map(categories.map((c) => [c.id, c.nom])),
-    [categories]
+    () => new Map(categoriesProduit.map((c) => [c.id, c.nom])),
+    [categoriesProduit]
   );
 
   const setRestaures = useMemo(() => new Set(idsRestaures), [idsRestaures]);
 
   const historiqueSuppressions = useMemo(() => {
-    if (!Array.isArray(auditLogs)) return [];
-    return auditLogs
-      .filter((log, idx) => {
-        const entite = String(log.entite ?? log.entity ?? "").toUpperCase();
-        const action = String(log.action ?? "").toUpperCase();
-        if (entite !== "PRODUIT" || action !== "DELETE") return false;
-        return !setRestaures.has(cleLogAudit(log, idx));
-      })
+    const fromAudit = Array.isArray(auditLogs)
+      ? auditLogs.filter((log) => {
+          const entite = String(log.entite ?? log.entity ?? "").toUpperCase();
+          const action = String(log.action ?? "").toUpperCase();
+          return entite === "PRODUIT" && action === "DELETE";
+        })
+      : [];
+
+    const merged = [...fromAudit, ...supprimesLocal];
+    return merged
+      .filter((log, idx) => !setRestaures.has(cleLogAudit(log, idx)))
       .slice(0, 20);
-  }, [auditLogs, setRestaures]);
+  }, [auditLogs, supprimesLocal, setRestaures]);
+
+  const stats = useMemo(() => {
+    const total = data.length;
+    const actifs = data.filter((p) => p.actif !== false).length;
+    const stockBas = data.filter((p) => {
+      const seuil = p.seuilAlerte > 0 ? p.seuilAlerte : 5;
+      return Number(p.quantiteStock ?? 0) < seuil;
+    }).length;
+    return { total, actifs, stockBas };
+  }, [data]);
 
   useEffect(() => {
     if (!edition) return;
@@ -167,6 +269,7 @@ export default function Produits() {
     queryClient.invalidateQueries({ queryKey: ["categories"] });
     queryClient.invalidateQueries({ queryKey: ["stock"] });
     queryClient.invalidateQueries({ queryKey: ["audit"] });
+    queryClient.invalidateQueries({ queryKey: ["commandes"] });
   }
 
   const creer = useMutation({
@@ -250,28 +353,45 @@ export default function Produits() {
       setIdsRestaures((prev) => {
         if (prev.includes(key)) return prev;
         const next = [...prev, key];
-        sauvegarderIdsRestaures(next);
+        sauvegarderJsonArray(STORAGE_RESTAURES_KEY, next);
+        return next;
+      });
+      setSupprimesLocal((prev) => {
+        const next = prev.filter((item) => String(item.id) !== key);
+        sauvegarderJsonArray(STORAGE_SUPPRIMES_LOCAL_KEY, next);
         return next;
       });
       setErreur("");
-      setMessage(
-        `Produit "${res?.nom ?? ""}" réactivé (${res?.code ?? ""}, ${formatDH(res?.prixVente)}, stock ${res?.quantiteStock ?? 0})`
-      );
+      setMessage(`Produit "${res?.nom ?? ""}" restauré (${res?.code ?? ""})`);
       rafraichir();
     },
     onError: (e) => setErreur(e.message),
   });
 
   const supprimer = useMutation({
-    mutationFn: (id) => api(`/api/produits/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
+    mutationFn: (produit) =>
+      api(`/api/produits/${produit.id}`, { method: "DELETE" }).then(() => produit),
+    onSuccess: (produit) => {
+      const entry = {
+        id: `local-${produit.id}-${Date.now()}`,
+        entite: "PRODUIT",
+        action: "DELETE",
+        entiteId: produit.id,
+        createdAt: new Date().toISOString(),
+        details: `Suppression produit (${produit.nom}) | prix=${produit.prixVente ?? 0} tva=${produit.tauxTva ?? 20} stock=${produit.quantiteStock ?? 0} seuil=${produit.seuilAlerte ?? 5} cat=${produit.categorieId ?? "null"}`,
+      };
+      setSupprimesLocal((prev) => {
+        const next = [entry, ...prev].slice(0, 30);
+        sauvegarderJsonArray(STORAGE_SUPPRIMES_LOCAL_KEY, next);
+        return next;
+      });
       setErreur("");
-      setMessage("Produit supprimé (ajouté à l'historique)");
+      setMessage(`Produit "${produit.nom}" supprimé et ajouté à l'historique`);
       rafraichir();
     },
     onError: (e) => {
       setMessage("");
-      setErreur(e.message || "Suppression impossible");
+      setErreur(e.message || "Suppression impossible (produit lié à une commande ou facture)");
       rafraichir();
     },
   });
@@ -279,11 +399,12 @@ export default function Produits() {
   function demarrerEdition(p) {
     setErreur("");
     setMessage("");
+    const catEstProduit = categoriesProduit.some((c) => c.id === p.categorieId);
     setEdition({
       id: p.id,
       code: p.code ?? "",
       nom: p.nom ?? "",
-      categorieId: p.categorieId ?? "",
+      categorieId: catEstProduit ? p.categorieId : "",
       prixVente: p.prixVente ?? "",
       tauxTva: p.tauxTva ?? 20,
       quantiteStock: Number(p.quantiteStock ?? 0),
@@ -293,8 +414,21 @@ export default function Produits() {
   }
 
   function confirmerSuppression(p) {
+    const liees = trouverCommandesLiees(p, commandes);
+    if (liees.length > 0) {
+      const refs = liees
+        .slice(0, 3)
+        .map((c) => c.numero || `#${c.id}`)
+        .join(", ");
+      setMessage("");
+      setErreur(
+        `Suppression bloquée : "${p.nom}" est lié à ${liees.length} commande(s) (${refs}).`
+      );
+      return;
+    }
+
     if (!window.confirm(`Supprimer le produit "${p.nom}" ?`)) return;
-    supprimer.mutate(p.id);
+    supprimer.mutate(p);
   }
 
   const produitsFiltres = useMemo(() => {
@@ -313,7 +447,7 @@ export default function Produits() {
       if (filtreStockBas && !estBas) return false;
       if (!q) return true;
 
-      const nomCat = p.categorieNom ?? mapCategories.get(p.categorieId) ?? "";
+      const nomCat = mapCategories.get(p.categorieId) ?? p.categorieNom ?? "";
       return (
         String(p.nom ?? "").toLowerCase().includes(q) ||
         String(p.code ?? "").toLowerCase().includes(q) ||
@@ -323,14 +457,16 @@ export default function Produits() {
   }, [data, recherche, filtreCategorieId, filtreStockBas, mapCategories]);
 
   if (isLoading) return <p>Chargement...</p>;
-  if (error) return <p style={{ color: "red" }}>{error.message}</p>;
+  if (error) return <p style={{ color: "#b91c1c" }}>{error.message}</p>;
 
   const lignes = produitsFiltres.map((p) => {
     const seuil = p.seuilAlerte > 0 ? p.seuilAlerte : 5;
     const estBas = Number(p.quantiteStock ?? 0) < seuil;
+    const liees = trouverCommandesLiees(p, commandes);
     const categorieNom =
-      p.categorieNom ??
-      (p.categorieId != null ? (mapCategories.get(p.categorieId) ?? `#${p.categorieId}`) : "—");
+      p.categorieId != null
+        ? (mapCategories.get(p.categorieId) ?? p.categorieNom ?? `#${p.categorieId}`)
+        : "—";
 
     return {
       ...p,
@@ -371,6 +507,7 @@ export default function Produits() {
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button
             type="button"
+            style={btnBase}
             onClick={() => demarrerEdition(p)}
             disabled={modifier.isPending || supprimer.isPending || reactiver.isPending}
           >
@@ -379,18 +516,23 @@ export default function Produits() {
           {!p.actif && (
             <button
               type="button"
+              style={btnSuccess}
               onClick={() => reactiver.mutate(p)}
               disabled={reactiver.isPending}
-              style={{ color: "#166534" }}
             >
               Réactiver
             </button>
           )}
           <button
             type="button"
+            style={btnDanger}
+            title={
+              liees.length > 0
+                ? `Lié à ${liees.length} commande(s)`
+                : "Supprimer le produit"
+            }
             onClick={() => confirmerSuppression(p)}
             disabled={supprimer.isPending}
-            style={{ color: "#991b1b" }}
           >
             Supprimer
           </button>
@@ -428,9 +570,9 @@ export default function Produits() {
       actions: (
         <button
           type="button"
+          style={btnSuccess}
           onClick={() => restaurerDepuisHistorique.mutate({ log, key })}
           disabled={restaurerDepuisHistorique.isPending}
-          style={{ color: "#166534" }}
         >
           {enCours ? "Réactivation..." : "Réactiver"}
         </button>
@@ -450,32 +592,43 @@ export default function Produits() {
 
   return (
     <>
-      <h1>Produits</h1>
+      <h1 style={{ margin: "0 0 14px" }}>Produits</h1>
 
-      <div
-        style={{
-          marginBottom: 18,
-          padding: 14,
-          border: "1px solid #e5e7eb",
-          borderRadius: 8,
-        }}
-      >
-        <h3 style={{ marginTop: 0 }}>Nouveau produit</h3>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
+        <div style={kpiCardStyle}>
+          <div style={{ fontSize: 12, color: "#64748b" }}>Total produits</div>
+          <div style={{ fontSize: 20, fontWeight: 700, color: "#0f172a" }}>{stats.total}</div>
+        </div>
+        <div style={kpiCardStyle}>
+          <div style={{ fontSize: 12, color: "#64748b" }}>Actifs</div>
+          <div style={{ fontSize: 20, fontWeight: 700, color: "#166534" }}>{stats.actifs}</div>
+        </div>
+        <div style={kpiCardStyle}>
+          <div style={{ fontSize: 12, color: "#64748b" }}>Stock bas</div>
+          <div style={{ fontSize: 20, fontWeight: 700, color: stats.stockBas ? "#991b1b" : "#0f172a" }}>
+            {stats.stockBas}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ ...cardStyle, marginBottom: 18 }}>
+        <h3 style={{ margin: "0 0 12px", fontSize: 15 }}>Nouveau produit</h3>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#4b5563" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#475569" }}>
             Nom du produit
             <input
+              style={{ ...inputStyle, minWidth: 190 }}
               placeholder="Ex. Clavier"
               value={form.nom}
               onChange={(e) => setForm({ ...form, nom: e.target.value })}
             />
           </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#4b5563" }}>
-            Catégorie
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#475569" }}>
+            Catégorie produit
             <select
+              style={{ ...inputStyle, minWidth: 180 }}
               value={form.categorieId}
               onChange={(e) => setForm({ ...form, categorieId: e.target.value })}
-              style={{ minWidth: 170 }}
             >
               <option value="">— Sans catégorie —</option>
               {categoriesProduit.map((c) => (
@@ -485,7 +638,7 @@ export default function Produits() {
               ))}
             </select>
           </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#4b5563" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#475569" }}>
             Prix HT (DH)
             <input
               type="number"
@@ -494,10 +647,10 @@ export default function Produits() {
               placeholder="Ex. 250"
               value={form.prixVente}
               onChange={(e) => setForm({ ...form, prixVente: e.target.value })}
-              style={{ width: 140 }}
+              style={{ ...inputStyle, width: 135 }}
             />
           </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#4b5563" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#475569" }}>
             TVA (%)
             <input
               type="number"
@@ -505,114 +658,111 @@ export default function Produits() {
               max="100"
               value={form.tauxTva}
               onChange={(e) => setForm({ ...form, tauxTva: e.target.value })}
-              style={{ width: 95 }}
+              style={{ ...inputStyle, width: 90 }}
             />
           </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#4b5563" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#475569" }}>
             Stock initial
             <input
               type="number"
               min="0"
               value={form.quantiteStock}
               onChange={(e) => setForm({ ...form, quantiteStock: e.target.value })}
-              style={{ width: 125 }}
+              style={{ ...inputStyle, width: 120 }}
             />
           </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#4b5563" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#475569" }}>
             Seuil stock bas
             <input
               type="number"
               min="0"
               value={form.seuilAlerte}
               onChange={(e) => setForm({ ...form, seuilAlerte: e.target.value })}
-              style={{ width: 115 }}
+              style={{ ...inputStyle, width: 115 }}
             />
           </label>
           <button
             type="button"
+            style={btnPrimary}
             onClick={() => creer.mutate()}
             disabled={!formulaireCreationValide || creer.isPending}
           >
-            {creer.isPending ? "Ajout..." : "Ajouter"}
+            {creer.isPending ? "Ajout..." : "+ Ajouter"}
           </button>
         </div>
 
-        {erreur && <p style={{ color: "red", marginBottom: 0 }}>{erreur}</p>}
-        {message && <p style={{ color: "green", marginBottom: 0 }}>{message}</p>}
+        {erreur && <p style={{ color: "#b91c1c", margin: "10px 0 0", fontSize: 13 }}>{erreur}</p>}
+        {message && <p style={{ color: "#166534", margin: "10px 0 0", fontSize: 13 }}>{message}</p>}
       </div>
 
-      <div
-        style={{
-          display: "flex",
-          gap: 12,
-          flexWrap: "wrap",
-          alignItems: "center",
-          marginBottom: 12,
-        }}
-      >
-        <input
-          placeholder="Rechercher (code, nom, catégorie)..."
-          value={recherche}
-          onChange={(e) => setRecherche(e.target.value)}
-          style={{ minWidth: 220 }}
-        />
-        <select
-          value={filtreCategorieId}
-          onChange={(e) => setFiltreCategorieId(e.target.value)}
-        >
-          <option value="">Toutes les catégories</option>
-          <option value="NONE">Sans catégorie</option>
-          {categories.map((c) => (
-            <option key={c.id} value={String(c.id)}>
-              {c.nom}
-            </option>
-          ))}
-        </select>
-        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 14 }}>
-          <input
-            type="checkbox"
-            checked={filtreStockBas}
-            onChange={(e) => setFiltreStockBas(e.target.checked)}
-          />
-          Stock bas uniquement
-        </label>
-        <span style={{ fontSize: 13, color: "#6b7280" }}>
-          {lignes.length} produit(s)
-        </span>
-      </div>
-
-      <DataTable
-        colonnes={[
-          { cle: "code", titre: "Code" },
-          { cle: "nom", titre: "Nom" },
-          { cle: "categorieNom", titre: "Catégorie" },
-          { cle: "prixVente", titre: "Prix de vente" },
-          { cle: "tauxTva", titre: "TVA %" },
-          { cle: "stock", titre: "Stock" },
-          { cle: "actifLibelle", titre: "État" },
-          { cle: "actions", titre: "Actions" },
-        ]}
-        lignes={lignes}
-      />
-
-      {!auditError && (
+      <div style={cardStyle}>
         <div
           style={{
-            marginTop: 22,
-            padding: 14,
-            border: "1px solid #e5e7eb",
-            borderRadius: 8,
+            display: "flex",
+            gap: 12,
+            flexWrap: "wrap",
+            alignItems: "center",
+            marginBottom: 14,
           }}
         >
+          <input
+            style={{ ...inputStyle, minWidth: 230 }}
+            placeholder="Rechercher (code, nom, catégorie)..."
+            value={recherche}
+            onChange={(e) => setRecherche(e.target.value)}
+          />
+          <select
+            style={{ ...inputStyle, minWidth: 190 }}
+            value={filtreCategorieId}
+            onChange={(e) => setFiltreCategorieId(e.target.value)}
+          >
+            <option value="">Toutes les catégories produits</option>
+            <option value="NONE">Sans catégorie</option>
+            {categoriesProduit.map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.nom}
+              </option>
+            ))}
+          </select>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={filtreStockBas}
+              onChange={(e) => setFiltreStockBas(e.target.checked)}
+            />
+            Stock bas uniquement
+          </label>
+          <span style={{ marginLeft: "auto", fontSize: 13, color: "#64748b" }}>
+            {lignes.length} produit(s)
+          </span>
+        </div>
+
+        <DataTable
+          colonnes={[
+            { cle: "code", titre: "Code" },
+            { cle: "nom", titre: "Nom" },
+            { cle: "categorieNom", titre: "Catégorie" },
+            { cle: "prixVente", titre: "Prix de vente" },
+            { cle: "tauxTva", titre: "TVA %" },
+            { cle: "stock", titre: "Stock" },
+            { cle: "actifLibelle", titre: "État" },
+            { cle: "actions", titre: "Actions" },
+          ]}
+          lignes={lignes}
+        />
+      </div>
+
+      {(!auditError || supprimesLocal.length > 0) && (
+        <div style={{ ...cardStyle, marginTop: 20 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <h3 style={{ margin: 0 }}>Historique des produits supprimés</h3>
-            <button type="button" onClick={() => setAfficherHistorique((v) => !v)}>
+            <h3 style={{ margin: 0, fontSize: 15 }}>Historique des produits supprimés</h3>
+            <button type="button" style={btnBase} onClick={() => setAfficherHistorique((v) => !v)}>
               {afficherHistorique ? "Masquer" : "Afficher"}
             </button>
           </div>
-          {afficherHistorique && (
-            auditLoading ? (
-              <p style={{ margin: 0, color: "#6b7280" }}>Chargement de l&apos;historique...</p>
+          {afficherHistorique &&
+            (auditLoading && supprimesLocal.length === 0 ? (
+              <p style={{ margin: 0, color: "#64748b" }}>Chargement de l&apos;historique...</p>
             ) : (
               <DataTable
                 colonnes={[
@@ -624,8 +774,7 @@ export default function Produits() {
                 ]}
                 lignes={lignesHistorique}
               />
-            )
-          )}
+            ))}
         </div>
       )}
 
@@ -650,7 +799,7 @@ export default function Produits() {
               maxWidth: 540,
               padding: 22,
               border: "1px solid #cbd5e1",
-              borderRadius: 10,
+              borderRadius: 12,
               background: "#ffffff",
               boxShadow: "0 20px 45px rgba(15, 23, 42, 0.25)",
             }}
@@ -660,7 +809,7 @@ export default function Produits() {
                 Modifier {edition.code ? `${edition.code} — ` : ""}
                 {edition.nom}
               </h3>
-              <button type="button" onClick={() => setEdition(null)}>
+              <button type="button" style={btnBase} onClick={() => setEdition(null)}>
                 Fermer
               </button>
             </div>
@@ -676,13 +825,15 @@ export default function Produits() {
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
                 Nom du produit
                 <input
+                  style={inputStyle}
                   value={edition.nom}
                   onChange={(e) => setEdition({ ...edition, nom: e.target.value })}
                 />
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                Catégorie
+                Catégorie produit
                 <select
+                  style={inputStyle}
                   value={edition.categorieId}
                   onChange={(e) => setEdition({ ...edition, categorieId: e.target.value })}
                 >
@@ -697,6 +848,7 @@ export default function Produits() {
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
                 Prix de vente HT (DH)
                 <input
+                  style={inputStyle}
                   type="number"
                   min="0"
                   step="0.01"
@@ -707,6 +859,7 @@ export default function Produits() {
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
                 TVA (%)
                 <input
+                  style={inputStyle}
                   type="number"
                   min="0"
                   max="100"
@@ -715,8 +868,9 @@ export default function Produits() {
                 />
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-                Quantité en stock (modifiable depuis la page Stock)
+                Quantité en stock (page Stock)
                 <input
+                  style={{ ...inputStyle, background: "#f1f5f9", color: "#64748b" }}
                   type="number"
                   value={edition.quantiteStock}
                   readOnly
@@ -726,6 +880,7 @@ export default function Produits() {
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
                 Seuil d&apos;alerte stock
                 <input
+                  style={inputStyle}
                   type="number"
                   min="0"
                   value={edition.seuilAlerte}
@@ -743,10 +898,10 @@ export default function Produits() {
                 gap: 10,
                 marginTop: 14,
                 fontSize: 13,
-                color: "#4b5563",
+                color: "#475569",
               }}
             >
-              <label style={{ display: "flex", gap: 6, alignItems: "center", color: "#111827" }}>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", color: "#0f172a" }}>
                 <input
                   type="checkbox"
                   checked={edition.actif}
@@ -760,11 +915,12 @@ export default function Produits() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
-              <button type="button" onClick={() => setEdition(null)}>
+              <button type="button" style={btnBase} onClick={() => setEdition(null)}>
                 Annuler
               </button>
               <button
                 type="button"
+                style={btnPrimary}
                 onClick={() => modifier.mutate(edition)}
                 disabled={
                   !edition.nom.trim() ||

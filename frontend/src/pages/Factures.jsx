@@ -2,7 +2,35 @@ import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DataTable from "../components/DataTable";
 import { api, apiFichier } from "../api/client";
-import { peutEcrire } from "../roles";
+import { getRole, peutEcrire } from "../roles";
+
+const ROLES_CREATION_FACTURE = new Set([
+  "ADMIN",
+  "AGENT_FACTURATION",
+  "FACTURATION",
+]);
+
+const ROLES_BLOQUES_FACTURE = new Set([
+  "AGENT_PAIEMENT",
+  "PAIEMENT",
+  "FINANCIER",
+  "GESTIONNAIRE_FINANCIER",
+  "COMPTABLE",
+]);
+
+function normaliserRole(role) {
+  return String(role ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/^ROLE_/, "");
+}
+
+function peutCreerFacture() {
+  const role = normaliserRole(getRole());
+  if (!role || ROLES_BLOQUES_FACTURE.has(role)) return false;
+  if (ROLES_CREATION_FACTURE.has(role)) return true;
+  return Boolean(peutEcrire("factures"));
+}
 
 export default function Factures() {
   const queryClient = useQueryClient();
@@ -15,6 +43,8 @@ export default function Factures() {
   const [envoiId, setEnvoiId] = useState(null);
   const [quantitesAvoir, setQuantitesAvoir] = useState({});
   const [motif, setMotif] = useState("");
+
+  const autoriseCreation = peutCreerFacture();
 
   const facturesQ = useQuery({
     queryKey: ["factures", filtre],
@@ -53,6 +83,14 @@ export default function Factures() {
     );
   }
 
+  function formaterErreur(e, fallback) {
+    const msg = e?.message || fallback;
+    if (String(msg).includes("403") || /forbidden|accès refusé/i.test(String(msg))) {
+      return "Accès refusé : votre rôle ne permet pas d'effectuer cette action sur les factures.";
+    }
+    return msg;
+  }
+
   const creer = useMutation({
     mutationFn: () =>
       api(`/api/factures/depuis-commande/${commandeId}?delaiJours=${delai}`, { method: "POST" }),
@@ -62,7 +100,10 @@ export default function Factures() {
       setCommandeId("");
       rafraichir();
     },
-    onError: (e) => { setMessage(""); setErreur(e.message); },
+    onError: (e) => {
+      setMessage("");
+      setErreur(formaterErreur(e, "Création de facture impossible"));
+    },
   });
 
   const valider = useMutation({
@@ -72,7 +113,10 @@ export default function Factures() {
       setErreur("");
       rafraichir();
     },
-    onError: (e) => { setMessage(""); setErreur(e.message); },
+    onError: (e) => {
+      setMessage("");
+      setErreur(formaterErreur(e, "Validation impossible"));
+    },
   });
 
   const envoyer = useMutation({
@@ -82,7 +126,10 @@ export default function Factures() {
       setErreur("");
       rafraichir();
     },
-    onError: (e) => { setMessage(""); setErreur(e.message); },
+    onError: (e) => {
+      setMessage("");
+      setErreur(formaterErreur(e, "Envoi impossible"));
+    },
     onSettled: () => setEnvoiId(null),
   });
 
@@ -123,7 +170,10 @@ export default function Factures() {
       setQuantitesAvoir({});
       rafraichir();
     },
-    onError: (e) => { setMessage(""); setErreur(e.message); },
+    onError: (e) => {
+      setMessage("");
+      setErreur(formaterErreur(e, "Émission d'avoir impossible"));
+    },
   });
 
   if (facturesQ.isLoading) return <p>Chargement...</p>;
@@ -142,7 +192,9 @@ export default function Factures() {
 
   const envoyable = (f) => !["BROUILLON", "ANNULEE", "AVOIR_EMIS"].includes(f.statut);
   const creditable = (f) =>
-    peutEcrire("factures") && ["VALIDEE", "PARTIELLEMENT_PAYEE", "EN_RETARD"].includes(f.statut);
+    autoriseCreation &&
+    peutEcrire("factures") &&
+    ["VALIDEE", "PARTIELLEMENT_PAYEE", "EN_RETARD"].includes(f.statut);
 
   const dejaFacturees = new Set((facturesQ.data || []).map((f) => f.commandeId));
   const aFacturer = (commandesQ.data || []).filter(
@@ -175,9 +227,13 @@ export default function Factures() {
         >
           Détail
         </button>{" "}
-        <button type="button" onClick={() => telechargerPdf(f)}>PDF</button>{" "}
-        {f.statut === "BROUILLON" && (
-          <button type="button" onClick={() => valider.mutate(f.id)}>Valider</button>
+        <button type="button" onClick={() => telechargerPdf(f)}>
+          PDF
+        </button>{" "}
+        {autoriseCreation && f.statut === "BROUILLON" && (
+          <button type="button" onClick={() => valider.mutate(f.id)}>
+            Valider
+          </button>
         )}
         {envoyable(f) && (
           <button type="button" onClick={() => lancerEnvoi(f.id)} disabled={envoiId === f.id}>
@@ -208,29 +264,31 @@ export default function Factures() {
         <b>{totalCreances.toFixed(2)} DH</b>
       </p>
 
-      <div style={{ marginBottom: 20 }}>
-        <h3>Facturer une commande livrée</h3>
-        <select value={commandeId} onChange={(e) => setCommandeId(e.target.value)}>
-          <option value="">-- Commande LIVREE --</option>
-          {aFacturer.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.numero} - {nomClient(c.clientId)} - {c.totalTtc} DH
-            </option>
-          ))}
-        </select>{" "}
-        Délai de paiement :{" "}
-        <input
-          type="number"
-          min="0"
-          value={delai}
-          style={{ width: 60 }}
-          onChange={(e) => setDelai(e.target.value)}
-        />{" "}
-        jours{" "}
-        <button type="button" onClick={() => creer.mutate()} disabled={!commandeId}>
-          Créer le brouillon
-        </button>
-      </div>
+      {autoriseCreation && (
+        <div style={{ marginBottom: 20 }}>
+          <h3>Facturer une commande livrée</h3>
+          <select value={commandeId} onChange={(e) => setCommandeId(e.target.value)}>
+            <option value="">-- Commande LIVREE --</option>
+            {aFacturer.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.numero} - {nomClient(c.clientId)} - {c.totalTtc} DH
+              </option>
+            ))}
+          </select>{" "}
+          Délai de paiement :{" "}
+          <input
+            type="number"
+            min="0"
+            value={delai}
+            style={{ width: 60 }}
+            onChange={(e) => setDelai(e.target.value)}
+          />{" "}
+          jours{" "}
+          <button type="button" onClick={() => creer.mutate()} disabled={!commandeId}>
+            Créer le brouillon
+          </button>
+        </div>
+      )}
 
       <div style={{ marginBottom: 10 }}>
         Filtrer :{" "}
@@ -291,17 +349,29 @@ export default function Factures() {
               gap: 14,
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+                flexWrap: "wrap",
+              }}
+            >
               <h3 style={{ margin: 0 }}>
                 Détail {detailQ.data?.numero ?? `#${detailId}`}{" "}
                 {detailQ.data?.statut && (
-                  <span style={{ color: couleur[detailQ.data.statut] }}>({detailQ.data.statut})</span>
+                  <span style={{ color: couleur[detailQ.data.statut] }}>
+                    ({detailQ.data.statut})
+                  </span>
                 )}
               </h3>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {detailQ.data && (
                   <>
-                    <button type="button" onClick={() => telechargerPdf(detailQ.data)}>PDF</button>
+                    <button type="button" onClick={() => telechargerPdf(detailQ.data)}>
+                      PDF
+                    </button>
                     {envoyable(detailQ.data) && (
                       <button
                         type="button"
@@ -313,7 +383,9 @@ export default function Factures() {
                     )}
                   </>
                 )}
-                <button type="button" onClick={fermerDetail}>Fermer</button>
+                <button type="button" onClick={fermerDetail}>
+                  Fermer
+                </button>
               </div>
             </div>
 
@@ -325,7 +397,8 @@ export default function Factures() {
               <>
                 <p style={{ margin: 0 }}>
                   <i>
-                    Les lignes d&apos;une facture proviennent de la commande et ne sont pas modifiables.
+                    Les lignes d&apos;une facture proviennent de la commande et ne sont pas
+                    modifiables.
                     {!["BROUILLON", "AVOIR_EMIS"].includes(detailQ.data.statut)
                       ? " Toute correction passe par un avoir."
                       : ""}
@@ -333,17 +406,26 @@ export default function Factures() {
                 </p>
 
                 <div style={{ overflowX: "auto" }}>
-                  <table border="1" cellPadding="6" style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <table
+                    border="1"
+                    cellPadding="6"
+                    style={{ width: "100%", borderCollapse: "collapse" }}
+                  >
                     <thead>
                       <tr>
-                        <th>Désignation</th><th>Qté</th><th>Prix</th>
-                        <th>Remise %</th><th>TVA %</th><th>Total HT</th>
+                        <th>Désignation</th>
+                        <th>Qté</th>
+                        <th>Prix</th>
+                        <th>Remise %</th>
+                        <th>TVA %</th>
+                        <th>Total HT</th>
                         {creditable(detailQ.data) && <th>Qté à créditer</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {detailQ.data.lignes.map((l) => {
-                        const maxCreditable = l.quantiteRestante ?? l.resteAcrediter ?? l.quantite;
+                        const maxCreditable =
+                          l.quantiteRestante ?? l.resteAcrediter ?? l.quantite;
                         return (
                           <tr key={l.id}>
                             <td>{l.designation}</td>
@@ -362,7 +444,10 @@ export default function Factures() {
                                   style={{ width: 70 }}
                                   value={quantitesAvoir[l.id] ?? ""}
                                   onChange={(e) =>
-                                    setQuantitesAvoir({ ...quantitesAvoir, [l.id]: e.target.value })
+                                    setQuantitesAvoir({
+                                      ...quantitesAvoir,
+                                      [l.id]: e.target.value,
+                                    })
                                   }
                                 />
                               </td>
@@ -375,7 +460,14 @@ export default function Factures() {
                 </div>
 
                 {creditable(detailQ.data) && (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 8,
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                    }}
+                  >
                     <input
                       placeholder="Motif de l'avoir *"
                       value={motif}
@@ -386,7 +478,9 @@ export default function Factures() {
                       type="button"
                       disabled={!motif.trim() || avoir.isPending}
                       onClick={() => {
-                        const partiel = Object.values(quantitesAvoir).some((q) => Number(q) > 0);
+                        const partiel = Object.values(quantitesAvoir).some(
+                          (q) => Number(q) > 0
+                        );
                         if (
                           window.confirm(
                             `Émettre un avoir ${partiel ? "partiel" : "TOTAL"} ? Action définitive.`
@@ -398,7 +492,9 @@ export default function Factures() {
                     >
                       Émettre un avoir
                     </button>
-                    <small>Sans quantité saisie : avoir total (sur le reliquat non crédité).</small>
+                    <small>
+                      Sans quantité saisie : avoir total (sur le reliquat non crédité).
+                    </small>
                   </div>
                 )}
 
