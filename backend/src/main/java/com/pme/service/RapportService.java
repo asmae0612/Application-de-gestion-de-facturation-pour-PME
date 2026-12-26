@@ -16,6 +16,27 @@ import java.util.Map;
 
 public class RapportService {
 
+    // Ventes HT signées : factures en positif, avoirs en négatif.
+    // Une facture annulée PAR un avoir reste comptée, sinon l'avoir serait déduit deux fois.
+    private static final String VENTES = """
+            (SELECT client_id, date_emission,
+                    CASE WHEN type = 'AVOIR' THEN -total_ht ELSE total_ht END AS ht
+             FROM facture
+             WHERE type = 'AVOIR'
+                OR (statut <> 'BROUILLON' AND (statut <> 'ANNULEE' OR montant_avoir > 0))
+            ) v
+            """;
+
+    // Factures non soldées, avoirs déduits
+    private static final String CREANCES = """
+            (SELECT total_ttc - montant_paye - montant_avoir AS reste, date_echeance
+             FROM facture
+             WHERE type = 'FACTURE'
+               AND statut IN ('VALIDEE', 'PARTIELLEMENT_PAYEE', 'EN_RETARD')
+               AND total_ttc - montant_paye - montant_avoir > 0
+            ) c
+            """;
+
     private final DataSource ds;
 
     public RapportService(DataSource ds) {
@@ -40,18 +61,16 @@ public class RapportService {
     private Map<String, Object> indicateurs(Connection conn) throws SQLException {
         String sql = """
                 SELECT
-                    COALESCE((SELECT SUM(total_ht) FROM facture
-                        WHERE statut IN ('VALIDEE', 'PAYEE_PARTIELLEMENT', 'PAYEE')
-                          AND date_trunc('month', date_emission) = date_trunc('month', CURRENT_DATE)), 0) AS ca_mois,
-                    COALESCE((SELECT SUM(montant) FROM paiement
-                        WHERE date_trunc('month', date_paiement) = date_trunc('month', CURRENT_DATE)), 0) AS encaisse_mois,
-                    COALESCE((SELECT SUM(total_ttc - montant_paye) FROM facture
-                        WHERE statut IN ('VALIDEE', 'PAYEE_PARTIELLEMENT', 'EN_RETARD')), 0) AS reste_a_encaisser,
-                    COALESCE((SELECT SUM(total_ttc - montant_paye) FROM facture
-                        WHERE statut = 'EN_RETARD'), 0) AS montant_en_retard,
-                    COALESCE((SELECT COUNT(*) FROM facture
-                        WHERE statut = 'EN_RETARD'), 0) AS factures_en_retard
-                """;
+                  (SELECT COALESCE(SUM(ht), 0) FROM %1$s
+                     WHERE date_trunc('month', date_emission) = date_trunc('month', CURRENT_DATE)) AS ca_mois,
+                  (SELECT COALESCE(SUM(montant), 0) FROM paiement
+                     WHERE date_trunc('month', date_paiement) = date_trunc('month', CURRENT_DATE)) AS encaisse_mois,
+                  (SELECT COALESCE(SUM(reste), 0) FROM %2$s) AS reste_a_encaisser,
+                  (SELECT COALESCE(SUM(reste), 0) FROM %2$s
+                     WHERE date_echeance < CURRENT_DATE) AS montant_en_retard,
+                  (SELECT COUNT(*) FROM %2$s
+                     WHERE date_echeance < CURRENT_DATE) AS factures_en_retard
+                """.formatted(VENTES, CREANCES);
         try (PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             rs.next();
@@ -68,13 +87,12 @@ public class RapportService {
     private List<Object> chiffreAffaires(Connection conn) throws SQLException {
         String sql = """
                 SELECT to_char(date_trunc('month', date_emission), 'YYYY-MM') AS mois,
-                       COALESCE(SUM(total_ht), 0) AS montant
-                FROM facture
-                WHERE statut IN ('VALIDEE', 'PAYEE_PARTIELLEMENT', 'PAYEE')
-                  AND date_emission >= date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'
+                       SUM(ht) AS montant
+                FROM %s
+                WHERE date_emission >= date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'
                 GROUP BY 1
                 ORDER BY 1
-                """;
+                """.formatted(VENTES);
         List<Object> list = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -90,15 +108,15 @@ public class RapportService {
 
     private List<Object> meilleursClients(Connection conn) throws SQLException {
         String sql = """
-                SELECT cl.nom AS nom, COALESCE(SUM(f.total_ht), 0) AS montant
-                FROM facture f
-                JOIN client cl ON cl.id = f.client_id
-                WHERE f.statut IN ('VALIDEE', 'PAYEE_PARTIELLEMENT', 'PAYEE')
-                  AND f.date_emission >= CURRENT_DATE - INTERVAL '12 months'
+                SELECT cl.nom AS nom, SUM(v.ht) AS montant
+                FROM %s
+                JOIN client cl ON cl.id = v.client_id
+                WHERE v.date_emission >= date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'
                 GROUP BY cl.id, cl.nom
+                HAVING SUM(v.ht) > 0
                 ORDER BY montant DESC
                 LIMIT 5
-                """;
+                """.formatted(VENTES);
         List<Object> list = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -115,11 +133,14 @@ public class RapportService {
     private List<Object> facturesEnRetard(Connection conn) throws SQLException {
         String sql = """
                 SELECT f.id, f.numero, cl.nom AS client, f.date_echeance AS echeance,
-                       GREATEST(0, (CURRENT_DATE - f.date_echeance)) AS jours_retard,
-                       (f.total_ttc - f.montant_paye) AS reste
+                       CURRENT_DATE - f.date_echeance AS jours_retard,
+                       f.total_ttc - f.montant_paye - f.montant_avoir AS reste
                 FROM facture f
                 JOIN client cl ON cl.id = f.client_id
-                WHERE f.statut = 'EN_RETARD'
+                WHERE f.type = 'FACTURE'
+                  AND f.statut IN ('VALIDEE', 'PARTIELLEMENT_PAYEE', 'EN_RETARD')
+                  AND f.date_echeance < CURRENT_DATE
+                  AND f.total_ttc - f.montant_paye - f.montant_avoir > 0
                 ORDER BY f.date_echeance
                 """;
         List<Object> list = new ArrayList<>();
