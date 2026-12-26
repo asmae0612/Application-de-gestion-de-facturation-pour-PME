@@ -22,7 +22,6 @@ public class Client {
     private Boolean actif = true;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
-    private Integer grilleTarifaireId;
 
     public Client() {
     }
@@ -161,13 +160,5 @@ public class Client {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
-    }
-
-    public Integer getGrilleTarifaireId() {
-        return grilleTarifaireId;
-    }
-
-    public void setGrilleTarifaireId(Integer grilleTarifaireId) {
-        this.grilleTarifaireId = grilleTarifaireId;
     }
 }
