@@ -229,14 +229,14 @@ export default function Factures() {
 
   const nomClient = (id) => clientsQ.data?.find((c) => c.id === id)?.nom ?? id;
   const aujourdhui = new Date().toISOString().slice(0, 10);
-  const reste = (f) =>
-    f.type === "AVOIR"
-      ? "0.00"
-      : (
-          Number(f.montantTtc ?? 0) -
-          Number(f.montantPaye ?? 0) -
-          Number(f.montantAvoir ?? 0)
-        ).toFixed(2);
+  const reste = (f) => {
+    if (f.type === "AVOIR") return "0.00";
+    const montant =
+      Number(f.montantTtc ?? 0) -
+      Number(f.montantPaye ?? 0) -
+      Number(f.montantAvoir ?? 0);
+    return Math.max(0, montant).toFixed(2); // jamais négatif
+  };
 
   const envoyable = (f) => !["BROUILLON", "ANNULEE"].includes(f.statut);
   const creditable = (f) =>
