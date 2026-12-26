@@ -41,6 +41,18 @@ public class FactureController {
             ctx.status(201).json(service.creerDepuisCommande(commandeId, delai, userId));
         });
 
+        app.post("/api/factures/{id}/avoirs", ctx -> {
+            int id = Integer.parseInt(ctx.pathParam("id"));
+            Object valeur = ctx.bodyAsClass(Map.class).get("montantHt");
+            java.math.BigDecimal montantHt;
+            try {
+                montantHt = new java.math.BigDecimal(String.valueOf(valeur));
+            } catch (NumberFormatException e) {
+                throw new com.pme.exception.AppException(400, "Montant HT invalide");
+            }
+            ctx.status(201).json(service.creerAvoir(id, montantHt, extractUserId(ctx)));
+        });
+
         app.post("/api/factures/{id}/valider", ctx -> {
             int id = Integer.parseInt(ctx.pathParam("id"));
             Integer userId = extractUserId(ctx);

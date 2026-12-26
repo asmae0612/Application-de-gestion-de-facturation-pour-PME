@@ -32,6 +32,36 @@ function peutCreerFacture() {
   return Boolean(peutEcrire("factures"));
 }
 
+function DetailAvoir({ avoir }) {
+  const lignes = [
+    ["Montant HT", avoir.montantHt],
+    ["TVA", avoir.montantTva],
+    ["Total TTC", avoir.montantTtc],
+  ];
+  return (
+    <div style={{ background: "#eaf7ee", border: "1px solid #b7e0c2", borderRadius: 8, padding: 16 }}>
+      <p style={{ margin: "0 0 12px", color: "#15703a", fontWeight: 700 }}>
+        Avoir en faveur du client
+      </p>
+      {lignes.map(([nom, valeur], i) => (
+        <div
+          key={nom}
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            padding: "6px 0",
+            fontWeight: i === 2 ? 700 : 400,
+            borderTop: i === 2 ? "1px solid #b7e0c2" : "none",
+          }}
+        >
+          <span>{nom}</span>
+          <span>{Number(valeur).toFixed(2)} DH</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Factures() {
   const queryClient = useQueryClient();
   const [filtre, setFiltre] = useState("");
@@ -43,6 +73,7 @@ export default function Factures() {
   const [envoiId, setEnvoiId] = useState(null);
   const [quantitesAvoir, setQuantitesAvoir] = useState({});
   const [motif, setMotif] = useState("");
+  const [montantHt, setMontantHt] = useState("");
 
   const autoriseCreation = peutCreerFacture();
 
@@ -62,6 +93,7 @@ export default function Factures() {
   function fermerDetail() {
     setDetailId(null);
     setMotif("");
+    setMontantHt("");
     setQuantitesAvoir({});
     setErreur("");
   }
@@ -122,7 +154,7 @@ export default function Factures() {
   const envoyer = useMutation({
     mutationFn: (id) => api(`/api/factures/${id}/envoyer`, { method: "POST" }),
     onSuccess: (r) => {
-      setMessage(`Facture envoyée à ${r.destinataire}`);
+      setMessage(`${r.message} à ${r.destinataire}`);
       setErreur("");
       rafraichir();
     },
@@ -176,6 +208,22 @@ export default function Factures() {
     },
   });
 
+  const avoirCredit = useMutation({
+    mutationFn: (factureId) =>
+      api(`/api/factures/${factureId}/avoirs`, {
+        method: "POST",
+        body: { montantHt: Number(montantHt) },
+      }),
+    onSuccess: (a) => {
+      setMessage(`Avoir ${a.numero} émis`);
+      setErreur("");
+      setMontantHt("");
+      rafraichir();
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
+    },
+    onError: (e) => { setMessage(""); setErreur(e.message); },
+  });
+
   if (facturesQ.isLoading) return <p>Chargement...</p>;
   if (facturesQ.error) return <p style={{ color: "red" }}>{facturesQ.error.message}</p>;
 
@@ -190,7 +238,7 @@ export default function Factures() {
           Number(f.montantAvoir ?? 0)
         ).toFixed(2);
 
-  const envoyable = (f) => !["BROUILLON", "ANNULEE", "AVOIR_EMIS"].includes(f.statut);
+  const envoyable = (f) => !["BROUILLON", "ANNULEE"].includes(f.statut);
   const creditable = (f) =>
     autoriseCreation &&
     peutEcrire("factures") &&
@@ -251,6 +299,7 @@ export default function Factures() {
     PARTIELLEMENT_PAYEE: "orange",
     EN_RETARD: "red",
     ANNULEE: "gray",
+    AVOIR_EMIS: "green",
   };
 
   return (
@@ -393,6 +442,8 @@ export default function Factures() {
 
             {detailQ.isLoading ? (
               <p>Chargement du détail...</p>
+            ) : detailQ.data?.type === "AVOIR" ? (
+              <DetailAvoir avoir={detailQ.data} />
             ) : detailQ.data ? (
               <>
                 <p style={{ margin: 0 }}>
@@ -495,6 +546,30 @@ export default function Factures() {
                     <small>
                       Sans quantité saisie : avoir total (sur le reliquat non crédité).
                     </small>
+                  </div>
+                )}
+
+                {autoriseCreation && detailQ.data.statut === "PAYEE" && (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      placeholder="Montant HT de l'avoir"
+                      value={montantHt}
+                      onChange={(e) => setMontantHt(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      disabled={!(Number(montantHt) > 0) || avoirCredit.isPending}
+                      onClick={() => {
+                        if (window.confirm("Émettre cet avoir en crédit client ?")) {
+                          avoirCredit.mutate(detailQ.data.id);
+                        }
+                      }}
+                    >
+                      Avoir en crédit client
+                    </button>
                   </div>
                 )}
 

@@ -23,6 +23,8 @@ public class Facture {
     private String type = "FACTURE";
     private Integer factureOrigineId;
     private BigDecimal montantAvoir = BigDecimal.ZERO;
+    private BigDecimal montantRembourse = BigDecimal.ZERO;
+    private String modeAvoir;
 
     public Facture() {}
 
@@ -32,6 +34,10 @@ public class Facture {
     public void setFactureOrigineId(Integer factureOrigineId) { this.factureOrigineId = factureOrigineId; }
     public BigDecimal getMontantAvoir() { return montantAvoir; }
     public void setMontantAvoir(BigDecimal montantAvoir) { this.montantAvoir = montantAvoir; }
+    public BigDecimal getMontantRembourse() { return montantRembourse; }
+    public void setMontantRembourse(BigDecimal montantRembourse) { this.montantRembourse = montantRembourse; }
+    public String getModeAvoir() { return modeAvoir; }
+    public void setModeAvoir(String modeAvoir) { this.modeAvoir = modeAvoir; }
 
     public Integer getId() { return id; }
     public void setId(Integer id) { this.id = id; }
@@ -59,10 +65,20 @@ public class Facture {
     public void setLignes(List<FactureLigne> lignes) { this.lignes = lignes; }
 
     public BigDecimal getResteAPayer() {
+        if ("AVOIR".equals(type)) return BigDecimal.ZERO;
         BigDecimal ttc = montantTtc != null ? montantTtc : BigDecimal.ZERO;
         BigDecimal paye = montantPaye != null ? montantPaye : BigDecimal.ZERO;
-        if ("AVOIR".equals(type)) return BigDecimal.ZERO; // un avoir n'est pas à encaisser
         BigDecimal avoir = montantAvoir != null ? montantAvoir : BigDecimal.ZERO;
-        return ttc.subtract(paye).subtract(avoir);
+        BigDecimal reste = ttc.subtract(paye).subtract(avoir);
+        return reste.max(BigDecimal.ZERO);
+    }
+
+    public BigDecimal getTropPercu() {
+        if ("AVOIR".equals(type)) return BigDecimal.ZERO;
+        BigDecimal ttc = montantTtc != null ? montantTtc : BigDecimal.ZERO;
+        BigDecimal paye = montantPaye != null ? montantPaye : BigDecimal.ZERO;
+        BigDecimal avoir = montantAvoir != null ? montantAvoir : BigDecimal.ZERO;
+        BigDecimal solde = paye.add(avoir).subtract(ttc);
+        return solde.max(BigDecimal.ZERO);
     }
 }

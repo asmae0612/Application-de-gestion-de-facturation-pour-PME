@@ -49,26 +49,46 @@ public class FactureEnvoiService {
         String nomClient = emailRepo.findNom(f.getClientId());
         byte[] pdf = pdfService.generer(f, nomClient);
 
-        String corps = "Bonjour " + nomClient + ",\n\n"
-                + "Veuillez trouver ci-joint votre facture " + f.getNumero()
-                + " d'un montant de " + f.getMontantTtc() + " DH TTC.\n"
-                + (f.getResteAPayer().signum() > 0
-                ? "Reste à payer : " + f.getResteAPayer() + " DH, avant le " + f.getDateEcheance() + ".\n"
-                : "Cette facture est entièrement réglée. Merci.\n")
-                + "\nCordialement,\nService facturation";
+        boolean avoir = "AVOIR".equals(f.getType());
+        String type = avoir ? "Avoir" : "Facture";
+        String corps;
+
+        if (avoir) {
+            boolean credit = f.getLignes() != null && f.getLignes().stream()
+                    .anyMatch(l -> l.getDesignation().startsWith("Avoir - crédit"));
+            corps = "Bonjour " + nomClient + ",\n\n"
+                    + "Veuillez trouver ci-joint votre avoir " + f.getNumero() + ".\n\n"
+                    + "Montant en votre faveur : " + f.getMontantTtc() + " DH TTC\n"
+                    + (credit ? "Ce montant a été ajouté à votre crédit client. "
+                    + "Il sera déduit de vos prochaines factures.\n" : "")
+                    + "\nCordialement,\nService facturation";
+        } else {
+            String reglement = f.getResteAPayer().signum() > 0
+                    ? "Reste à payer : " + f.getResteAPayer() + " DH, avant le " + f.getDateEcheance() + "."
+                    : "Cette facture est entièrement réglée.";
+            String detail = factureService.messageCredit(f);
+
+            corps = "Bonjour " + nomClient + ",\n\n"
+                    + "Veuillez trouver ci-joint votre facture " + f.getNumero() + ".\n\n"
+                    + "Montant TTC : " + f.getMontantTtc() + " DH\n"
+                    + reglement + "\n"
+                    + (detail.isEmpty() ? "" : "\nVotre crédit client :\n" + detail)
+                    + "\nMerci pour votre confiance.\n\n"
+                    + "Cordialement,\nService facturation";
+        }
 
         try {
-            mailService.envoyer(email, "Facture " + f.getNumero(), corps, pdf, f.getNumero() + ".pdf");
+            mailService.envoyer(email, type + " " + f.getNumero(), corps, pdf, f.getNumero() + ".pdf");
         } catch (MessagingException e) {
             throw new AppException(502, "Envoi impossible : le serveur d'e-mails (MailHog) est-il démarré ? " + e.getMessage());
         }
 
         if (auditService != null) {
-            auditService.log(userId, "ENVOYER", "FACTURE", id, "Facture " + f.getNumero() + " envoyee a " + email);
+            auditService.log(userId, "ENVOYER", "FACTURE", id, type + " " + f.getNumero() + " envoyee a " + email);
         }
 
         Map<String, Object> res = new LinkedHashMap<>();
-        res.put("message", "Facture envoyée");
+        res.put("message", avoir ? "Avoir envoyé" : "Facture envoyée");
         res.put("destinataire", email);
         res.put("statut", f.getStatut());
         return res;

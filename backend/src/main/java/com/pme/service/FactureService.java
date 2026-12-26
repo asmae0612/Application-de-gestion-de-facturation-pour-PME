@@ -130,6 +130,7 @@ public class FactureService {
                     throw new AppException(400, "Facture vide (total = 0)");
 
                 f.setStatut("VALIDEE");
+                appliquerCredit(conn, f);
                 factureRepo.save(conn, f);
 
                 Commande cmd = commandeRepo.findById(conn, f.getCommandeId()).orElse(null);
@@ -192,6 +193,134 @@ public class FactureService {
         f.setMontantTva(tva);
         f.setMontantTtc(ht.add(tva));
         f.setLignes(enregistrees);
+    }
+
+    // Déduit le crédit du client de la facture validée
+    private void appliquerCredit(Connection conn, Facture f) throws SQLException {
+        BigDecimal credit = BigDecimal.ZERO;
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT solde_credit FROM client WHERE id = ? FOR UPDATE")) {
+            ps.setInt(1, f.getClientId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) credit = rs.getBigDecimal(1);
+            }
+        }
+        BigDecimal utilise = credit.min(f.getMontantTtc());
+        if (utilise.signum() <= 0) return;
+
+        f.setMontantPaye(utilise);
+        f.setStatut(utilise.compareTo(f.getMontantTtc()) == 0 ? "PAYEE" : "PARTIELLEMENT_PAYEE");
+        executer(conn, "UPDATE client SET solde_credit = solde_credit - ? WHERE id = ?",
+                utilise, f.getClientId());
+    }
+
+    // Avoir sur une facture payée : le montant va au crédit du client
+    public Facture creerAvoir(int factureId, BigDecimal montantHt, Integer userId) {
+        if (montantHt == null || montantHt.signum() <= 0) {
+            throw new AppException(400, "Montant HT invalide");
+        }
+        int avoirId;
+        BigDecimal ttc;
+        try (Connection conn = ds.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                executer(conn, "UPDATE facture SET updated_at = NOW() WHERE id = ?", factureId); // verrou
+                Facture f = factureRepo.findById(conn, factureId)
+                        .orElseThrow(() -> new AppException(404, "Facture introuvable"));
+                if ("AVOIR".equals(f.getType()) || !"PAYEE".equals(f.getStatut())) {
+                    throw new AppException(409, "La facture doit être payée");
+                }
+                ttc = montantHt.multiply(f.getMontantTtc())
+                        .divide(f.getMontantHt(), 2, RoundingMode.HALF_UP);
+                if (ttc.compareTo(f.getMontantTtc().subtract(f.getMontantAvoir())) > 0) {
+                    throw new AppException(400, "L'avoir dépasse le montant de la facture");
+                }
+                BigDecimal tva = ttc.subtract(montantHt);
+
+                try (PreparedStatement ps = conn.prepareStatement("""
+                        INSERT INTO facture (numero, client_id, date_emission, statut, total_ht, total_tva,
+                                             total_ttc, type, facture_origine_id)
+                        VALUES (?, ?, CURRENT_DATE, 'AVOIR_EMIS', ?, ?, ?, 'AVOIR', ?) RETURNING id
+                        """)) {
+                    ps.setString(1, "T" + System.nanoTime());
+                    ps.setInt(2, f.getClientId());
+                    ps.setBigDecimal(3, montantHt);
+                    ps.setBigDecimal(4, tva);
+                    ps.setBigDecimal(5, ttc);
+                    ps.setInt(6, factureId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        avoirId = rs.getInt(1);
+                    }
+                }
+                executer(conn, "UPDATE facture SET numero = ? WHERE id = ?",
+                        String.format("AVR-%d-%04d", java.time.LocalDate.now().getYear(), avoirId), avoirId);
+                executer(conn, """
+                        INSERT INTO facture_ligne (facture_id, designation, quantite, prix_unitaire,
+                                                   remise, taux_tva, total_ht)
+                        VALUES (?, 'Avoir - crédit client', 1, ?, 0, ?, ?)
+                        """, avoirId, montantHt,
+                        tva.multiply(new BigDecimal("100")).divide(montantHt, 2, RoundingMode.HALF_UP),
+                        montantHt);
+                executer(conn, "UPDATE facture SET montant_avoir = montant_avoir + ? WHERE id = ?",
+                        ttc, factureId);
+                executer(conn, "UPDATE client SET solde_credit = solde_credit + ? WHERE id = ?",
+                        ttc, f.getClientId());
+                conn.commit();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+            throw new AppException(500, "Erreur création avoir");
+        }
+        auditService.log(userId, "CREATION", "AVOIR", avoirId, "Crédit client : " + ttc);
+        return findById(avoirId);
+    }
+
+    private void executer(Connection conn, String sql, Object... valeurs) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < valeurs.length; i++) {
+                ps.setObject(i + 1, valeurs[i]);
+            }
+            ps.executeUpdate();
+        }
+    }
+
+    // Résumé du crédit et des avoirs d'une facture, pour l'e-mail
+    public String messageCredit(Facture f) {
+        String sql = """
+                SELECT ? - COALESCE((SELECT SUM(montant_alloue) FROM paiement_facture
+                                     WHERE facture_id = ?), 0) AS utilise,
+                       solde_credit
+                FROM client WHERE id = ?
+                """;
+        try (Connection conn = ds.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBigDecimal(1, f.getMontantPaye());
+            ps.setInt(2, f.getId());
+            ps.setInt(3, f.getClientId());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return "";
+                BigDecimal utilise = rs.getBigDecimal("utilise");
+                BigDecimal avoir = f.getMontantAvoir();
+                StringBuilder texte = new StringBuilder();
+                if (utilise.signum() > 0) {
+                    texte.append("  - Réglé avec votre crédit client : ").append(utilise).append(" DH\n");
+                }
+                if (avoir != null && avoir.signum() > 0) {
+                    texte.append("  - Avoir établi sur cette facture : ").append(avoir).append(" DH\n");
+                }
+                if (texte.length() == 0) return "";
+                return texte.append("  - Votre crédit disponible à ce jour : ")
+                        .append(rs.getBigDecimal("solde_credit")).append(" DH\n").toString();
+            }
+        } catch (SQLException e) {
+            throw new AppException(500, "Erreur SQL crédit client");
+        }
     }
 
     public int synchroniserRetards() {
