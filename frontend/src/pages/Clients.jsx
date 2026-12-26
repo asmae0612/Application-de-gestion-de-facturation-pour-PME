@@ -81,7 +81,6 @@ export default function Clients() {
   const queryClient = useQueryClient();
   const ecriture = peutEcrire("clients");
 
-  // null = fermé ; {} sans id = création ; objet avec id = modification
   const [form, setForm] = useState(null);
   const [recherche, setRecherche] = useState("");
   const [clientSelectionne, setClientSelectionne] = useState(null);
@@ -270,6 +269,7 @@ export default function Clients() {
         c.type === "PROFESSIONNEL"
           ? c.nom
           : [c.nom, c.prenom].filter(Boolean).join(" "),
+      creditAff: `${Number(c.soldeCredit ?? 0).toFixed(2)} DH`,
       etat: <StatusBadge etat={c.actif ? "ACTIF" : "INACTIF"} />,
       actions: (
         <div
@@ -328,6 +328,12 @@ export default function Clients() {
   const contacts = contactsQ.data ?? [];
   const adresses = adressesQ.data ?? [];
   const estPro = form?.type === "PROFESSIONNEL";
+  const creditDisponible = Number(
+    hist.client?.soldeCredit ??
+      hist.soldeCredit ??
+      clientSelectionne?.soldeCredit ??
+      0
+  ).toFixed(2);
 
   return (
     <>
@@ -368,6 +374,7 @@ export default function Clients() {
           { cle: "email", titre: "E-mail" },
           { cle: "telephone", titre: "Téléphone" },
           { cle: "ville", titre: "Ville" },
+          { cle: "creditAff", titre: "Crédit client" },
           { cle: "etat", titre: "État" },
           { cle: "actions", titre: "Actions" },
         ]}
@@ -603,6 +610,7 @@ export default function Clients() {
                   <span>Factures : <strong>{(hist.factures ?? []).length}</strong></span>
                   <span>Paiements : <strong>{(hist.paiements ?? []).length}</strong></span>
                   <span>Litiges : <strong>{(hist.litiges ?? []).length}</strong></span>
+                  <span>Crédit client : <strong>{creditDisponible} DH</strong></span>
                 </div>
               )
             )}

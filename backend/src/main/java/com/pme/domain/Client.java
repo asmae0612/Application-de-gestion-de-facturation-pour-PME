@@ -19,6 +19,7 @@ public class Client {
     private Integer delaiPaiement = 30;
     private BigDecimal remise = BigDecimal.ZERO;
     private BigDecimal plafondEncours;
+    private BigDecimal soldeCredit = BigDecimal.ZERO;
     private Boolean actif = true;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -136,6 +137,14 @@ public class Client {
 
     public void setPlafondEncours(BigDecimal plafondEncours) {
         this.plafondEncours = plafondEncours;
+    }
+
+    public BigDecimal getSoldeCredit() {
+        return soldeCredit;
+    }
+
+    public void setSoldeCredit(BigDecimal soldeCredit) {
+        this.soldeCredit = soldeCredit;
     }
 
     public Boolean getActif() {

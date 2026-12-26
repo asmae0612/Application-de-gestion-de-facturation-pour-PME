@@ -292,6 +292,7 @@ public class ClientRepository {
         cl.setDelaiPaiement(rs.getObject("delai_paiement", Integer.class));
         cl.setRemise(rs.getBigDecimal("remise"));
         cl.setPlafondEncours(rs.getBigDecimal("plafond_encours"));
+        cl.setSoldeCredit(rs.getBigDecimal("solde_credit"));
         cl.setActif(rs.getObject("actif", Boolean.class));
         Timestamp tsCreated = rs.getTimestamp("created_at");
         if (tsCreated != null) {
@@ -302,5 +303,15 @@ public class ClientRepository {
             cl.setUpdatedAt(tsUpdated.toLocalDateTime());
         }
         return cl;
+    }
+
+    // Ajoute un montant au crédit du client, dans la transaction en cours
+    public void ajouterCredit(Connection c, int clientId, BigDecimal montant) throws SQLException {
+        String sql = "UPDATE client SET solde_credit = solde_credit + ?, updated_at = NOW() WHERE id = ?";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setBigDecimal(1, montant);
+            ps.setInt(2, clientId);
+            ps.executeUpdate();
+        }
     }
 }
