@@ -149,7 +149,6 @@ public class ClientService {
         if (data.getDelaiPaiement() != null) c.setDelaiPaiement(data.getDelaiPaiement());
         if (data.getRemise() != null) c.setRemise(data.getRemise());
         c.setPlafondEncours(data.getPlafondEncours());
-        c.setGrilleTarifaireId(data.getGrilleTarifaireId());
         if (data.getActif() != null) c.setActif(data.getActif());
         c.setUpdatedAt(LocalDateTime.now());
         return repo.update(c);

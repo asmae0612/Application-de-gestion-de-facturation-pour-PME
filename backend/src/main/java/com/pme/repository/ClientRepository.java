@@ -15,7 +15,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,8 +60,8 @@ public class ClientRepository {
     public Client insert(Connection c, Client cl) throws SQLException {
         String sql = """
             INSERT INTO client (code, type, nom, prenom, email, telephone, adresse, ville, pays, ice,
-                                delai_paiement, remise, plafond_encours, actif, created_at, updated_at, grille_tarifaire_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                delai_paiement, remise, plafond_encours, actif, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING id
             """;
         LocalDateTime now = LocalDateTime.now();
@@ -86,11 +85,6 @@ public class ClientRepository {
             ps.setBoolean(14, Boolean.TRUE.equals(cl.getActif()));
             ps.setTimestamp(15, Timestamp.valueOf(createdAt));
             ps.setTimestamp(16, Timestamp.valueOf(updatedAt));
-            if (cl.getGrilleTarifaireId() != null) {
-                ps.setInt(17, cl.getGrilleTarifaireId());
-            } else {
-                ps.setNull(17, Types.INTEGER);
-            }
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     cl.setId(rs.getInt("id"));
@@ -115,7 +109,7 @@ public class ClientRepository {
         String sql = """
             UPDATE client SET type = ?, nom = ?, prenom = ?, email = ?, telephone = ?,
                   adresse = ?, ville = ?, pays = ?, ice = ?, delai_paiement = ?,
-                  remise = ?, plafond_encours = ?, actif = ?, updated_at = NOW(), grille_tarifaire_id = ?
+                  remise = ?, plafond_encours = ?, actif = ?, updated_at = NOW()
             WHERE id = ?
             """;
         try (Connection c = ds.getConnection();
@@ -133,12 +127,7 @@ public class ClientRepository {
             ps.setBigDecimal(11, cl.getRemise());
             ps.setBigDecimal(12, cl.getPlafondEncours());
             ps.setBoolean(13, Boolean.TRUE.equals(cl.getActif()));
-            if (cl.getGrilleTarifaireId() != null) {
-                ps.setInt(14, cl.getGrilleTarifaireId());
-            } else {
-                ps.setNull(14, Types.INTEGER);
-            }
-            ps.setInt(15, cl.getId());
+            ps.setInt(14, cl.getId());
             ps.executeUpdate();
             return cl;
         } catch (SQLException e) {
@@ -312,7 +301,6 @@ public class ClientRepository {
         if (tsUpdated != null) {
             cl.setUpdatedAt(tsUpdated.toLocalDateTime());
         }
-        cl.setGrilleTarifaireId(rs.getObject("grille_tarifaire_id", Integer.class));
         return cl;
     }
 }
