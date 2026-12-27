@@ -171,7 +171,7 @@ public class ClientRepository {
 
     public List<Facture> findFacturesByClientId(int clientId) {
         String sql = "SELECT id, numero, client_id, commande_id, date_emission, date_echeance, statut, "
-                + "total_ht, total_tva, total_ttc, montant_paye "
+                + "total_ht, total_tva, total_ttc, montant_paye, type "
                 + "FROM facture WHERE client_id = ? ORDER BY id DESC";
         List<Facture> list = new ArrayList<>();
         try (Connection c = ds.getConnection();
@@ -192,6 +192,7 @@ public class ClientRepository {
                     if (dEcheance != null) f.setDateEcheance(dEcheance.toLocalDate());
 
                     f.setStatut(rs.getString("statut"));
+                    f.setType(rs.getString("type"));
 
                     BigDecimal totalHt = rs.getBigDecimal("total_ht");
                     if (totalHt != null) f.setMontantHt(totalHt);
