@@ -82,6 +82,12 @@ public class DevisVersionService {
             try {
                 Devis d = devisRepo.findById(conn, devisId)
                         .orElseThrow(() -> new AppException(404, "Devis introuvable : " + devisId));
+
+                if ("ACCEPTE".equals(d.getEtat())) {
+                    throw new AppException(400,
+                            "Un devis accepté ne peut plus recevoir de nouvelle version");
+                }
+
                 d.setLignes(ligneRepo.findByDevis(devisId));
                 saved = enregistrerSnapshot(conn, d,
                         commentaire == null || commentaire.isBlank() ? "Snapshot manuel" : commentaire,

@@ -25,7 +25,7 @@ public class JwtUtil {
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
-    // Crée un token valable 8 heures
+
     public String generate(Utilisateur u) {
         long now = System.currentTimeMillis();
         return Jwts.builder()
@@ -37,7 +37,7 @@ public class JwtUtil {
                 .compact();
     }
 
-    // Lit un token (lève une exception s'il est faux ou expiré)
+
     public Claims parse(String token) {
         return Jwts.parser()
                 .verifyWith(key)

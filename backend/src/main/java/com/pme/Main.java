@@ -34,7 +34,6 @@ import com.pme.controller.StockController;
 import com.pme.controller.UtilisateurController;
 import com.pme.exception.AppException;
 import com.pme.exception.RepositoryException;
-import com.pme.service.RapportService;
 import com.pme.repository.AdresseClientRepository;
 import com.pme.repository.AuditLogRepository;
 import com.pme.repository.BonLivraisonLigneRepository;
@@ -89,6 +88,7 @@ import com.pme.service.MailService;
 import com.pme.service.PaiementService;
 import com.pme.service.PrestationService;
 import com.pme.service.ProduitService;
+import com.pme.service.RapportService;
 import com.pme.service.RelanceService;
 import com.pme.service.ServiceService;
 import com.pme.service.StockService;
@@ -182,7 +182,6 @@ public class Main {
 
         DevisService devisService = new DevisService(devisRepository, clientRepository, ds, auditService);
         MailService mailService = new MailService();
-        Runtime.getRuntime().addShutdownHook(new Thread(mailService::close, "mail-shutdown"));
 
         DevisPdfService devisPdfService = new DevisPdfService();
         DevisEnvoiService devisEnvoiService = new DevisEnvoiService(

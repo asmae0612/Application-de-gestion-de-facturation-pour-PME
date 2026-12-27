@@ -808,23 +808,25 @@ export default function Devis() {
               </button>
             </div>
 
-            <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-              <input
-                type="text"
-                placeholder="Motif / commentaire du snapshot (optionnel)"
-                value={commentaireVersion}
-                onChange={(e) => setCommentaireVersion(e.target.value)}
-                style={{ ...inputStyle, flex: 1, minWidth: 220 }}
-              />
-              <button
-                type="button"
-                style={btnPrimary}
-                onClick={() => creerVersion.mutate()}
-                disabled={creerVersion.isPending}
-              >
-                {creerVersion.isPending ? "Enregistrement..." : "Enregistrer une version"}
-              </button>
-            </div>
+            {devisVersions.etat !== "ACCEPTE" && (
+              <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  placeholder="Motif / commentaire du snapshot (optionnel)"
+                  value={commentaireVersion}
+                  onChange={(e) => setCommentaireVersion(e.target.value)}
+                  style={{ ...inputStyle, flex: 1, minWidth: 220 }}
+                />
+                <button
+                  type="button"
+                  style={btnPrimary}
+                  onClick={() => creerVersion.mutate()}
+                  disabled={creerVersion.isPending}
+                >
+                  {creerVersion.isPending ? "Enregistrement..." : "Enregistrer une version"}
+                </button>
+              </div>
+            )}
 
             {versionsQ.isLoading ? (
               <p style={{ marginTop: 14 }}>Chargement des versions...</p>

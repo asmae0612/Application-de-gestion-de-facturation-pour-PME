@@ -13,17 +13,11 @@ import jakarta.mail.internet.MimeMultipart;
 import jakarta.mail.util.ByteArrayDataSource;
 
 import java.util.Properties;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
-/** Envoi d'e-mails via SMTP. En test : MailHog (localhost:1025), interface http://localhost:8025 */
 public class MailService {
 
     private final Session session;
     private final String from;
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
 
     public MailService() {
         Properties p = new Properties();
@@ -39,8 +33,8 @@ public class MailService {
         return (v == null || v.isBlank()) ? def : v;
     }
 
-    // Envoi immédiat : si ça échoue, on le sait tout de suite
-    public void envoyer(String to, String sujet, String corps, byte[] pdf, String nomPdf) throws MessagingException {
+    public void envoyer(String to, String sujet, String corps, byte[] pdf, String nomPdf)
+            throws MessagingException {
         MimeMessage msg = new MimeMessage(session);
         msg.setFrom(new InternetAddress(from));
         msg.setRecipients(Message.RecipientType.TO, InternetAddress.parse(to));
@@ -59,20 +53,5 @@ public class MailService {
         }
         msg.setContent(contenu);
         Transport.send(msg);
-    }
-
-    // Envoi en arrière-plan (utile pour les relances automatiques)
-    public CompletableFuture<Void> envoyerAsync(String to, String sujet, String corps, byte[] pdf, String nomPdf) {
-        return CompletableFuture.runAsync(() -> {
-            try {
-                envoyer(to, sujet, corps, pdf, nomPdf);
-            } catch (MessagingException e) {
-                throw new CompletionException(e);
-            }
-        }, executor);
-    }
-
-    public void close() {
-        executor.shutdown();
     }
 }

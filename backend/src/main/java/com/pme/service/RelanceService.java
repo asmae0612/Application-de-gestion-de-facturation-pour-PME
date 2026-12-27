@@ -53,77 +53,6 @@ public class RelanceService {
                 .toList();
     }
 
-    public int relancerAutomatiquement() {
-        LocalDate aujourdhui = LocalDate.now();
-        Map<Integer, Integer> dejaEnvoye = niveauxEnvoyes();
-        int envoyees = 0;
-
-        for (Facture f : factureRepo.findCreances()) {
-            if (f.getDateEcheance() == null || f.getResteAPayer().signum() <= 0) continue;
-            long jours = ChronoUnit.DAYS.between(f.getDateEcheance(), aujourdhui);
-            int niveau = niveauPourRetard(jours);
-            if (niveau == 0 || niveau <= dejaEnvoye.getOrDefault(f.getId(), 0)) continue;
-
-            String email = emailRepo.findEmail(f.getClientId());
-            if (email == null || email.isBlank()) {
-                audit.log(null, "RELANCE_IMPOSSIBLE", "FACTURE", f.getId(),
-                        "Aucune adresse e-mail pour le client de la facture " + f.getNumero());
-                continue;
-            }
-            String nom = emailRepo.findNom(f.getClientId());
-
-            final int niv = niveau;
-            mailService.envoyerAsync(email, sujet(f, niveau), corps(nom, f, niveau, jours), null, null)
-                    .whenComplete((v, erreur) -> {
-                        if (erreur == null) {
-                            enregistrer(f, niv, "ENVOYEE", "Relance automatique à " + email);
-                            audit.log(null, "RELANCE_AUTO", "FACTURE", f.getId(),
-                                    "Relance niveau " + niv + " : " + f.getNumero() + " -> " + email);
-                        } else {
-                            enregistrer(f, niv, "ECHEC", abreger(erreur.getMessage()));
-                        }
-                    });
-            envoyees++;
-        }
-        return envoyees;
-    }
-
-    public int rappelerEcheancesProches() {
-        LocalDate aujourdhui = LocalDate.now();
-        Map<Integer, Integer> dejaEnvoye = niveauxEnvoyes();
-        int envoyes = 0;
-
-        for (Facture f : factureRepo.findCreances()) {
-            if (f.getDateEcheance() == null || f.getResteAPayer().signum() <= 0) continue;
-            long joursRestants = ChronoUnit.DAYS.between(aujourdhui, f.getDateEcheance());
-            if (joursRestants < 0 || joursRestants > JOURS_AVANT_ECHEANCE) continue;
-            if (dejaEnvoye.containsKey(f.getId())) continue;
-
-            String email = emailRepo.findEmail(f.getClientId());
-            if (email == null || email.isBlank()) continue;
-            String corps = "Bonjour " + emailRepo.findNom(f.getClientId()) + ",\n\n"
-                    + "La facture " + f.getNumero() + " arrive à échéance le " + f.getDateEcheance() + ".\n"
-                    + "Reste à payer : " + f.getResteAPayer() + " DH\n\n"
-                    + "Cordialement,\nService facturation";
-
-            mailService.envoyerAsync(email, "Échéance proche : facture " + f.getNumero(), corps, null, null)
-                    .whenComplete((v, erreur) -> {
-                        if (erreur == null) {
-                            enregistrer(f, 0, "ENVOYEE", "Rappel avant échéance à " + email);
-                            audit.log(null, "RAPPEL_ECHEANCE", "FACTURE", f.getId(),
-                                    "Rappel : " + f.getNumero() + " -> " + email);
-                        } else {
-                            enregistrer(f, 0, "ECHEC", abreger(erreur.getMessage()));
-                        }
-                    });
-            envoyes++;
-        }
-        return envoyes;
-    }
-
-    public Relance relancer(int factureId, Integer userId) {
-        return relancer(factureId, userId, null, null);
-    }
 
     public Relance relancer(int factureId, Integer userId, Integer niveauChoisi, String commentairePerso) {
         Facture f = factureRepo.findById(factureId)
@@ -212,10 +141,5 @@ public class RelanceService {
                 + "Reste à payer : " + f.getResteAPayer() + " DH\n\n"
                 + "Si vous avez déjà payé, merci d'ignorer ce message.\n\n"
                 + "Cordialement,\nService facturation";
-    }
-
-    private String abreger(String message) {
-        if (message == null) return "Erreur d'envoi";
-        return message.length() > 200 ? message.substring(0, 200) : message;
     }
 }
