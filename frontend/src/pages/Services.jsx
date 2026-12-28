@@ -10,32 +10,6 @@ const FORM_INITIAL = {
   description: "",
 };
 
-const STORAGE_RESTAURES_KEY = "services_audit_restaures_v1";
-const STORAGE_SUPPRIMES_LOCAL_KEY = "services_supprimes_local_v1";
-
-function chargerArray(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function sauvegarderArray(key, arr) {
-  try {
-    localStorage.setItem(key, JSON.stringify(arr));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function cleLogAudit(log, idx) {
-  if (log?.id != null) return String(log.id);
-  return `${log?.entiteId ?? log?.entityId ?? ""}-${log?.createdAt ?? log?.timestamp ?? idx}`;
-}
-
 function formatDH(val) {
   if (val === null || val === undefined || val === "") return "-";
   const num = Number(val);
@@ -53,66 +27,6 @@ function formatDate(val) {
   return d.toLocaleString("fr-FR");
 }
 
-function formaterDetailsHistorique(details) {
-  const raw = String(details ?? "").replace(/^"+|"+$/g, "").trim();
-  if (!raw) return "—";
-  return raw.split("|")[0].trim();
-}
-
-function extraireSnapshotDepuisDetails(details, categories = []) {
-  const raw = String(details ?? "").replace(/^"+|"+$/g, "").trim();
-  const match = raw.match(/\(([^)]+)\)/);
-  const designation =
-    match?.[1]?.trim() ||
-    raw
-      .split("|")[0]
-      .replace(/^Suppression service\s*/i, "")
-      .trim() ||
-    "Service restauré";
-
-  const tarifMatch = raw.match(/tarif=([^\s|"]+)/);
-  const tvaMatch = raw.match(/tva=([^\s|"]+)/);
-  const modMatch = raw.match(/modalite=([^\s|"]+)/);
-  const catIdMatch = raw.match(/catId=([^\s|"]+)/);
-  const catNomMatch = raw.match(/categorie=([^|"]+)/);
-  const descMatch = raw.match(/description=([^|"]+)/);
-
-  const tarif = tarifMatch && tarifMatch[1] !== "null" ? Number(tarifMatch[1]) : 0;
-  const tauxTva = tvaMatch && tvaMatch[1] !== "null" ? Number(tvaMatch[1]) : 20;
-  const modClean = modMatch?.[1]?.replace(/[^A-Z_]/gi, "").toUpperCase();
-  const modaliteFacturation = ["FORFAIT", "HEURE", "JOUR"].includes(modClean)
-    ? modClean
-    : "FORFAIT";
-
-  let categorieId = null;
-  if (catIdMatch && catIdMatch[1] !== "null" && !Number.isNaN(Number(catIdMatch[1]))) {
-    categorieId = Number(catIdMatch[1]);
-  } else if (catNomMatch) {
-    const catRaw = catNomMatch[1].trim();
-    if (catRaw.startsWith("#") && !Number.isNaN(Number(catRaw.slice(1)))) {
-      categorieId = Number(catRaw.slice(1));
-    } else if (catRaw && catRaw.toLowerCase() !== "aucune") {
-      const found = categories.find(
-        (c) => String(c.nom ?? "").toLowerCase() === catRaw.toLowerCase()
-      );
-      if (found) categorieId = found.id;
-    }
-  }
-
-  const descRaw = descMatch?.[1]?.trim();
-  const description = descRaw && descRaw !== "-" ? descRaw : null;
-
-  return {
-    designation,
-    description,
-    categorieId,
-    tarif: Number.isNaN(tarif) ? 0 : tarif,
-    tauxTva: Number.isNaN(tauxTva) ? 20 : tauxTva,
-    modaliteFacturation,
-    actif: true,
-  };
-}
-
 export default function Services() {
   const queryClient = useQueryClient();
 
@@ -123,12 +37,6 @@ export default function Services() {
   const [recherche, setRecherche] = useState("");
   const [filtreCategorieId, setFiltreCategorieId] = useState("");
   const [afficherHistorique, setAfficherHistorique] = useState(true);
-  const [idsRestaures, setIdsRestaures] = useState(() =>
-    chargerArray(STORAGE_RESTAURES_KEY)
-  );
-  const [supprimesLocal, setSupprimesLocal] = useState(() =>
-    chargerArray(STORAGE_SUPPRIMES_LOCAL_KEY)
-  );
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
 
@@ -142,16 +50,6 @@ export default function Services() {
     queryFn: () => api("/api/categories?actives=true"),
   });
 
-  const {
-    data: auditLogs = [],
-    error: auditError,
-    isLoading: auditLoading,
-  } = useQuery({
-    queryKey: ["audit"],
-    queryFn: () => api("/api/audit"),
-    retry: false,
-  });
-
   const categoriesService = useMemo(
     () => categories.filter((c) => !c.type || c.type === "SERVICE"),
     [categories]
@@ -162,22 +60,8 @@ export default function Services() {
     [categories]
   );
 
-  const setRestaures = useMemo(() => new Set(idsRestaures), [idsRestaures]);
-
-  const historiqueSuppressions = useMemo(() => {
-    const fromAudit = Array.isArray(auditLogs)
-      ? auditLogs.filter((log) => {
-          const entite = String(log.entite ?? log.entity ?? "").toUpperCase();
-          const action = String(log.action ?? "").toUpperCase();
-          return entite === "SERVICE" && action === "DELETE";
-        })
-      : [];
-
-    const merged = [...fromAudit, ...supprimesLocal];
-    return merged
-      .filter((log, idx) => !setRestaures.has(cleLogAudit(log, idx)))
-      .slice(0, 30);
-  }, [auditLogs, supprimesLocal, setRestaures]);
+  // Un service « supprimé » est désactivé : il reste en base avec son code
+  const servicesSupprimes = useMemo(() => data.filter((s) => s.actif === false), [data]);
 
   useEffect(() => {
     if (!edition && !detail) return;
@@ -271,70 +155,37 @@ export default function Services() {
     onError: (e) => setErreur(e.message),
   });
 
-  const restaurerDepuisHistorique = useMutation({
-    mutationFn: async ({ log, key }) => {
-      const snap = extraireSnapshotDepuisDetails(log.details ?? log.message, categories);
-      const res = await api("/api/services", {
-        method: "POST",
-        body: snap,
-      });
-      return { res, key };
-    },
-    onSuccess: ({ res, key }) => {
-      setIdsRestaures((prev) => {
-        if (prev.includes(key)) return prev;
-        const next = [...prev, key];
-        sauvegarderArray(STORAGE_RESTAURES_KEY, next);
-        return next;
-      });
-      setSupprimesLocal((prev) => {
-        const next = prev.filter((item) => String(item.id) !== key);
-        sauvegarderArray(STORAGE_SUPPRIMES_LOCAL_KEY, next);
-        return next;
-      });
+  const restaurer = useMutation({
+    mutationFn: (service) =>
+      api(`/api/services/${service.id}`, {
+        method: "PUT",
+        body: { ...construirePayload(service), actif: true },
+      }),
+    onSuccess: (_res, service) => {
       setErreur("");
-      setMessage(`Service "${res?.designation ?? ""}" restauré (${res?.code ?? ""})`);
+      setMessage(`Service "${service.designation}" restauré`);
       rafraichir();
     },
     onError: (e) => setErreur(e.message),
   });
 
   const supprimer = useMutation({
-    mutationFn: (service) =>
-      api(`/api/services/${service.id}`, { method: "DELETE" }).then(() => service),
-    onSuccess: (service) => {
-      const catNom =
-        service.categorieNom ??
-        (service.categorieId != null
-          ? (mapCategories.get(service.categorieId) ?? `#${service.categorieId}`)
-          : "aucune");
-      const entry = {
-        id: `local-${service.id}-${Date.now()}`,
-        entite: "SERVICE",
-        action: "DELETE",
-        entiteId: service.id,
-        createdAt: new Date().toISOString(),
-        details: `Suppression service (${service.designation}) | tarif=${service.tarif ?? 0} tva=${service.tauxTva ?? 20} modalite=${service.modaliteFacturation ?? "FORFAIT"} catId=${service.categorieId ?? "null"} categorie=${catNom} description=${service.description || "-"}`,
-      };
-      setSupprimesLocal((prev) => {
-        const next = [entry, ...prev].slice(0, 40);
-        sauvegarderArray(STORAGE_SUPPRIMES_LOCAL_KEY, next);
-        return next;
-      });
+    mutationFn: (service) => api(`/api/services/${service.id}`, { method: "DELETE" }),
+    onSuccess: (_res, service) => {
       setErreur("");
-      setMessage(`Service "${service.designation}" supprimé (ajouté à l'historique)`);
+      setMessage(`Service "${service.designation}" supprimé. Vous pouvez le restaurer dans l'historique.`);
       rafraichir();
     },
     onError: (e) => {
       setMessage("");
-      setErreur(e.message || "Suppression impossible");
-      rafraichir();
+      setErreur(e.message);
     },
   });
 
   const servicesFiltres = useMemo(() => {
     const q = recherche.trim().toLowerCase();
     return data.filter((s) => {
+      if (s.actif === false) return false;
       if (filtreCategorieId) {
         if (filtreCategorieId === "NONE") {
           if (s.categorieId != null) return false;
@@ -362,20 +213,6 @@ export default function Services() {
       (s.categorieId != null ? (mapCategories.get(s.categorieId) ?? `#${s.categorieId}`) : "—"),
     tarifFormate: formatDH(s.tarif),
     explication: s.description || "—",
-    actifLibelle: (
-      <span
-        style={{
-          padding: "2px 8px",
-          borderRadius: 999,
-          fontSize: 12,
-          fontWeight: 600,
-          background: s.actif ? "#dcfce7" : "#f3f4f6",
-          color: s.actif ? "#166534" : "#4b5563",
-        }}
-      >
-        {s.actif ? "Actif" : "Désactivé"}
-      </span>
-    ),
     actions: (
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <button type="button" onClick={() => setDetail(s)}>
@@ -414,44 +251,23 @@ export default function Services() {
     ),
   }));
 
-  const lignesHistorique = historiqueSuppressions.map((log, idx) => {
-    const key = cleLogAudit(log, idx);
-    const detailsBrut = log.details ?? log.message ?? "";
-    const enCours =
-      restaurerDepuisHistorique.isPending &&
-      restaurerDepuisHistorique.variables?.key === key;
-
-    return {
-      id: key,
-      date: formatDate(log.createdAt ?? log.dateCreation ?? log.timestamp),
-      actionBadge: (
-        <span
-          style={{
-            padding: "2px 8px",
-            borderRadius: 999,
-            fontSize: 12,
-            fontWeight: 600,
-            background: "#fee2e2",
-            color: "#991b1b",
-          }}
-        >
-          Supprimé
-        </span>
-      ),
-      serviceId: log.entiteId ?? log.entityId ?? "—",
-      details: formaterDetailsHistorique(detailsBrut),
-      actions: (
-        <button
-          type="button"
-          onClick={() => restaurerDepuisHistorique.mutate({ log, key })}
-          disabled={restaurerDepuisHistorique.isPending}
-          style={{ color: "#166534" }}
-        >
-          {enCours ? "Réactivation..." : "Réactiver"}
-        </button>
-      ),
-    };
-  });
+  const lignesHistorique = servicesSupprimes.map((s) => ({
+    id: s.id,
+    code: s.code,
+    designation: s.designation,
+    tarifFormate: formatDH(s.tarif),
+    date: formatDate(s.updatedAt),
+    actions: (
+      <button
+        type="button"
+        onClick={() => restaurer.mutate(s)}
+        disabled={restaurer.isPending}
+        style={{ color: "#166534" }}
+      >
+        Restaurer
+      </button>
+    ),
+  }));
 
   const totalLotCount = brouillons.length + (form.designation.trim() ? 1 : 0);
 
@@ -572,7 +388,6 @@ export default function Services() {
           { cle: "tarifFormate", titre: "Prix" },
           { cle: "categorieNom", titre: "Catégorie" },
           { cle: "explication", titre: "Explication" },
-          { cle: "actifLibelle", titre: "État" },
           { cle: "actions", titre: "Actions" },
         ]}
         lignes={lignes}
@@ -588,20 +403,15 @@ export default function Services() {
           </button>
         </div>
         {afficherHistorique &&
-          (auditLoading && supprimesLocal.length === 0 ? (
-            <p style={{ margin: 0, color: "#6b7280" }}>Chargement de l&apos;historique...</p>
-          ) : lignesHistorique.length === 0 ? (
-            <p style={{ margin: 0, color: "#6b7280", fontSize: 13 }}>
-              Aucun service supprimé enregistré.
-              {auditError ? " (Journal d'audit indisponible, affichage local actif.)" : ""}
-            </p>
+          (lignesHistorique.length === 0 ? (
+            <p style={{ margin: 0, color: "#6b7280", fontSize: 13 }}>Aucun service supprimé.</p>
           ) : (
             <DataTable
               colonnes={[
-                { cle: "date", titre: "Date" },
-                { cle: "actionBadge", titre: "Action" },
-                { cle: "serviceId", titre: "ID Service" },
-                { cle: "details", titre: "Détails" },
+                { cle: "code", titre: "Code" },
+                { cle: "designation", titre: "Nom du service" },
+                { cle: "tarifFormate", titre: "Prix" },
+                { cle: "date", titre: "Supprimé le" },
                 { cle: "actions", titre: "Actions" },
               ]}
               lignes={lignesHistorique}

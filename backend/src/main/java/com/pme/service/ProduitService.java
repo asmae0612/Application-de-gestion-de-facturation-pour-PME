@@ -206,9 +206,10 @@ public class ProduitService {
             );
         }
 
-        if (!repo.deleteById(id)) {
-            throw new AppException(404, "Produit introuvable : " + id);
-        }
+        // Suppression logique : le produit reste en base et peut être restauré
+        p.setActif(false);
+        p.setUpdatedAt(Instant.now());
+        repo.save(p);
 
         auditService.log(
                 userId,
