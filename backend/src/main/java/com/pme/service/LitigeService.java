@@ -66,14 +66,6 @@ public class LitigeService {
         return litigeRepo.findById(id);
     }
 
-    public List<Litige> findByStatut(String statut) {
-        return litigeRepo.findByStatut(statut);
-    }
-
-    public List<Litige> findByClient(int clientId) {
-        return litigeRepo.findByClient(clientId);
-    }
-
     public List<LitigePiece> findPieces(int litigeId) {
         litigeRepo.findById(litigeId)
                 .orElseThrow(() -> new AppException(404, "Litige introuvable : " + litigeId));
@@ -86,9 +78,6 @@ public class LitigeService {
         return historiqueRepo.findByLitige(litigeId);
     }
 
-    public boolean isClientBloque(int clientId) {
-        return litigeRepo.clientBloque(clientId);
-    }
 
     public Litige ouvrir(int factureId,
                          String motif,
@@ -328,16 +317,6 @@ public class LitigeService {
         return updated;
     }
 
-    public boolean supprimerPiece(int pieceId, Integer userId) {
-        LitigePiece piece = pieceRepo.findById(pieceId)
-                .orElseThrow(() -> new AppException(404, "Pièce introuvable : " + pieceId));
-        boolean deleted = pieceRepo.deleteById(pieceId);
-        if (deleted && piece.getLitigeId() != null) {
-            audit.log(userId, "SUPPR_PIECE_LITIGE", "LITIGE", piece.getLitigeId(),
-                    "Suppression pièce #" + pieceId);
-        }
-        return deleted;
-    }
 
     private void rollbackQuietly(Connection conn) {
         try {

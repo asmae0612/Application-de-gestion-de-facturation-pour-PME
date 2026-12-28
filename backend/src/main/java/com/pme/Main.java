@@ -25,7 +25,6 @@ import com.pme.controller.FournisseurController;
 import com.pme.controller.LitigeController;
 import com.pme.controller.LivraisonController;
 import com.pme.controller.PaiementController;
-import com.pme.controller.PrestationController;
 import com.pme.controller.ProduitController;
 import com.pme.controller.RapportController;
 import com.pme.controller.RelanceController;
@@ -86,7 +85,6 @@ import com.pme.service.LitigeService;
 import com.pme.service.LivraisonService;
 import com.pme.service.MailService;
 import com.pme.service.PaiementService;
-import com.pme.service.PrestationService;
 import com.pme.service.ProduitService;
 import com.pme.service.RapportService;
 import com.pme.service.RelanceService;
@@ -203,7 +201,6 @@ public class Main {
         LivraisonService livraisonService = new LivraisonService(
                 ds, commandeRepository, bonLivraisonRepository, bonLivraisonLigneRepository,
                 prestationRepository, stockService, auditService);
-        PrestationService prestationService = new PrestationService(ds, auditService);
         LitigeService litigeService = new LitigeService(
                 litigeRepository, litigePieceRepository, litigeHistoriqueRepository, factureRepository, ds, auditService);
         PaiementService paiementService = new PaiementService(
@@ -231,7 +228,6 @@ public class Main {
         new FactureLigneController(factureLigneService).register(app);
         new FactureEnvoiController(factureEnvoiService).register(app);
         new LivraisonController(livraisonService).register(app);
-        new PrestationController(prestationService).register(app);
         new LitigeController(litigeService).register(app);
         new PaiementController(paiementService).register(app);
         new DepenseController(depenseService).register(app);
