@@ -100,28 +100,6 @@ public class LitigeRepository {
         }
     }
 
-    public List<Litige> findByClient(int clientId) {
-        String sql = """
-                SELECT id, numero, facture_id, client_id, motif, description, statut, montant_conteste,
-                       date_ouverture, date_resolution, decision, ouvert_par, created_at, updated_at
-                FROM litige
-                WHERE client_id = ?
-                ORDER BY id DESC
-                """;
-        try (Connection c = ds.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, clientId);
-            try (ResultSet rs = ps.executeQuery()) {
-                List<Litige> list = new ArrayList<>();
-                while (rs.next()) {
-                    list.add(map(rs));
-                }
-                return list;
-            }
-        } catch (SQLException e) {
-            throw new RepositoryException("SQL findByClient litige", e);
-        }
-    }
 
     public boolean existeOuvertPourFacture(int factureId) {
         String sql = """
@@ -140,22 +118,6 @@ public class LitigeRepository {
         }
     }
 
-    public boolean clientBloque(int clientId) {
-        String sql = """
-                SELECT 1 FROM litige
-                WHERE client_id = ? AND decision = 'CLIENT_BLOQUE' AND COALESCE(statut, '') <> 'CLOS'
-                LIMIT 1
-                """;
-        try (Connection c = ds.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, clientId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        } catch (SQLException e) {
-            throw new RepositoryException("SQL clientBloque litige", e);
-        }
-    }
 
     public Litige save(Connection c, Litige l) throws SQLException {
         if (l.getId() == null) {

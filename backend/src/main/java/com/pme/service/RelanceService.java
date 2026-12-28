@@ -21,7 +21,6 @@ public class RelanceService {
 
     public static final int NIVEAU_MIN = 0;
     public static final int NIVEAU_MAX = 3;
-    public static final int JOURS_AVANT_ECHEANCE = 3;
     private static final Set<String> CREANCES = Set.of("VALIDEE", "PARTIELLEMENT_PAYEE", "EN_RETARD");
 
     private final FactureRepository factureRepo;
@@ -38,13 +37,6 @@ public class RelanceService {
         this.emailRepo = emailRepo;
         this.mailService = mailService;
         this.audit = audit;
-    }
-
-    public static int niveauPourRetard(long joursDeRetard) {
-        if (joursDeRetard <= 0) return 0;
-        if (joursDeRetard < 15) return 1;
-        if (joursDeRetard < 30) return 2;
-        return NIVEAU_MAX;
     }
 
     public List<Relance> findAll() {
