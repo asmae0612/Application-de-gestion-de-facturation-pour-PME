@@ -182,17 +182,8 @@ public class ServiceService {
         String description = (s.getDescription() == null || s.getDescription().isBlank())
                 ? "-" : s.getDescription();
 
-        boolean supprime;
-        try {
-            supprime = repo.deleteById(id);
-        } catch (AppException e) {
-            auditService.log(userId, "DELETE_BLOCKED", "SERVICE", id,
-                    "Suppression refusée : service " + s.getCode() + " (" + s.getDesignation() + ") : " + e.getMessage());
-            throw e;
-        }
-        if (!supprime) {
-            throw new AppException(404, "Service introuvable : " + id);
-        }
+        // Suppression logique : le service reste en base et peut être restauré
+        deactivate(id, userId);
 
         auditService.log(
                 userId,

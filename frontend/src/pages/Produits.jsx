@@ -12,32 +12,6 @@ const FORM_INITIAL = {
   seuilAlerte: 5,
 };
 
-const STORAGE_RESTAURES_KEY = "produits_audit_restaures_v1";
-const STORAGE_SUPPRIMES_LOCAL_KEY = "produits_supprimes_local_v1";
-
-function chargerJsonArray(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function sauvegarderJsonArray(key, arr) {
-  try {
-    localStorage.setItem(key, JSON.stringify(arr));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function cleLogAudit(log, idx) {
-  if (log?.id != null) return String(log.id);
-  return `${log?.entiteId ?? log?.entityId ?? ""}-${log?.createdAt ?? log?.timestamp ?? idx}`;
-}
-
 function formatDH(val) {
   if (val === null || val === undefined || val === "") return "-";
   const num = Number(val);
@@ -53,67 +27,6 @@ function formatDate(val) {
   const d = new Date(val);
   if (Number.isNaN(d.getTime())) return String(val);
   return d.toLocaleString("fr-FR");
-}
-
-function formaterDetailsHistorique(details) {
-  const raw = String(details ?? "").replace(/^"+|"+$/g, "").trim();
-  if (!raw) return "—";
-  return raw.split("|")[0].trim();
-}
-
-function extraireSnapshotDepuisDetails(details) {
-  const raw = String(details ?? "");
-  const nomMatch = raw.match(/\(([^)]+)\)/);
-  const nom =
-    nomMatch?.[1]?.trim() ||
-    raw
-      .split("|")[0]
-      .replace(/^"?Suppression produit\s*/i, "")
-      .replace(/"?$/g, "")
-      .trim() ||
-    "Produit restauré";
-
-  const getNum = (key, fallback) => {
-    const m = raw.match(new RegExp(`${key}=([^\\s|]+)`));
-    if (!m || m[1] === "null") return fallback;
-    const n = Number(m[1]);
-    return Number.isNaN(n) ? fallback : n;
-  };
-
-  const getBool = (key, fallback) => {
-    const m = raw.match(new RegExp(`${key}=([^\\s|]+)`));
-    if (!m || m[1] === "null") return fallback;
-    return m[1] === "true";
-  };
-
-  return {
-    nom,
-    categorieId: getNum("cat", null),
-    prixVente: getNum("prix", 0),
-    tauxTva: getNum("tva", 20),
-    quantiteStock: Math.max(0, getNum("stock", 0)),
-    seuilAlerte: Math.max(0, getNum("seuil", 5)),
-    gereEnStock: getBool("stockGere", true),
-  };
-}
-
-function trouverCommandesLiees(produit, commandes) {
-  if (!Array.isArray(commandes) || !produit) return [];
-  const nomLower = String(produit.nom ?? "").trim().toLowerCase();
-  const codeLower = String(produit.code ?? "").trim().toLowerCase();
-
-  return commandes.filter((cmd) => {
-    const lignes = cmd?.lignes ?? cmd?.items ?? cmd?.details ?? [];
-    if (!Array.isArray(lignes)) return false;
-    return lignes.some((l) => {
-      const idMatch =
-        l?.produitId != null && Number(l.produitId) === Number(produit.id);
-      const des = String(l?.designation ?? l?.nom ?? "").trim().toLowerCase();
-      const textMatch =
-        (nomLower && des === nomLower) || (codeLower && des.startsWith(codeLower));
-      return idMatch || textMatch;
-    });
-  });
 }
 
 const kpiCardStyle = {
@@ -183,12 +96,6 @@ export default function Produits() {
   const [filtreCategorieId, setFiltreCategorieId] = useState("");
   const [filtreStockBas, setFiltreStockBas] = useState(false);
   const [afficherHistorique, setAfficherHistorique] = useState(true);
-  const [idsRestaures, setIdsRestaures] = useState(() =>
-    chargerJsonArray(STORAGE_RESTAURES_KEY)
-  );
-  const [supprimesLocal, setSupprimesLocal] = useState(() =>
-    chargerJsonArray(STORAGE_SUPPRIMES_LOCAL_KEY)
-  );
   const [erreur, setErreur] = useState("");
   const [message, setMessage] = useState("");
 
@@ -202,22 +109,6 @@ export default function Produits() {
     queryFn: () => api("/api/categories?actives=true"),
   });
 
-  const { data: commandes = [] } = useQuery({
-    queryKey: ["commandes"],
-    queryFn: () => api("/api/commandes"),
-    retry: false,
-  });
-
-  const {
-    data: auditLogs = [],
-    error: auditError,
-    isLoading: auditLoading,
-  } = useQuery({
-    queryKey: ["audit"],
-    queryFn: () => api("/api/audit"),
-    retry: false,
-  });
-
   const categoriesProduit = useMemo(
     () => categories.filter((c) => c.type === "PRODUIT"),
     [categories]
@@ -228,31 +119,16 @@ export default function Produits() {
     [categoriesProduit]
   );
 
-  const setRestaures = useMemo(() => new Set(idsRestaures), [idsRestaures]);
-
-  const historiqueSuppressions = useMemo(() => {
-    const fromAudit = Array.isArray(auditLogs)
-      ? auditLogs.filter((log) => {
-          const entite = String(log.entite ?? log.entity ?? "").toUpperCase();
-          const action = String(log.action ?? "").toUpperCase();
-          return entite === "PRODUIT" && action === "DELETE";
-        })
-      : [];
-
-    const merged = [...fromAudit, ...supprimesLocal];
-    return merged
-      .filter((log, idx) => !setRestaures.has(cleLogAudit(log, idx)))
-      .slice(0, 20);
-  }, [auditLogs, supprimesLocal, setRestaures]);
+  // Un produit « supprimé » est désactivé : il reste en base avec son code et son stock
+  const produitsSupprimes = useMemo(() => data.filter((p) => p.actif === false), [data]);
 
   const stats = useMemo(() => {
-    const total = data.length;
-    const actifs = data.filter((p) => p.actif !== false).length;
-    const stockBas = data.filter((p) => {
+    const actifs = data.filter((p) => p.actif !== false);
+    const stockBas = actifs.filter((p) => {
       const seuil = p.seuilAlerte > 0 ? p.seuilAlerte : 5;
       return Number(p.quantiteStock ?? 0) < seuil;
     }).length;
-    return { total, actifs, stockBas };
+    return { total: data.length, actifs: actifs.length, stockBas };
   }, [data]);
 
   useEffect(() => {
@@ -269,7 +145,6 @@ export default function Produits() {
     queryClient.invalidateQueries({ queryKey: ["categories"] });
     queryClient.invalidateQueries({ queryKey: ["stock"] });
     queryClient.invalidateQueries({ queryKey: ["audit"] });
-    queryClient.invalidateQueries({ queryKey: ["commandes"] });
   }
 
   const creer = useMutation({
@@ -316,83 +191,41 @@ export default function Produits() {
     onError: (e) => setErreur(e.message),
   });
 
-  const reactiver = useMutation({
-    mutationFn: (p) =>
-      api(`/api/produits/${p.id}`, {
+  const changerEtat = useMutation({
+    mutationFn: ({ produit, actif }) =>
+      api(`/api/produits/${produit.id}`, {
         method: "PUT",
         body: {
-          nom: p.nom,
-          categorieId: p.categorieId ?? null,
-          prixVente: Number(p.prixVente),
-          tauxTva: Number(p.tauxTva ?? 20),
-          seuilAlerte: Math.max(0, Number(p.seuilAlerte) || 5),
-          actif: true,
+          nom: produit.nom,
+          categorieId: produit.categorieId ?? null,
+          prixVente: Number(produit.prixVente),
+          tauxTva: Number(produit.tauxTva ?? 20),
+          seuilAlerte: Number(produit.seuilAlerte ?? 5),
+          actif,
         },
       }),
-    onSuccess: (res) => {
+    onSuccess: (_res, { produit }) => {
       setErreur("");
-      setMessage(`Produit ${res?.nom ?? ""} réactivé`);
-      rafraichir();
-    },
-    onError: (e) => setErreur(e.message),
-  });
-
-  const restaurerDepuisHistorique = useMutation({
-    mutationFn: async ({ log, key }) => {
-      const snap = extraireSnapshotDepuisDetails(log.details ?? log.message);
-      const res = await api("/api/produits", {
-        method: "POST",
-        body: {
-          ...snap,
-          actif: true,
-        },
-      });
-      return { res, key };
-    },
-    onSuccess: ({ res, key }) => {
-      setIdsRestaures((prev) => {
-        if (prev.includes(key)) return prev;
-        const next = [...prev, key];
-        sauvegarderJsonArray(STORAGE_RESTAURES_KEY, next);
-        return next;
-      });
-      setSupprimesLocal((prev) => {
-        const next = prev.filter((item) => String(item.id) !== key);
-        sauvegarderJsonArray(STORAGE_SUPPRIMES_LOCAL_KEY, next);
-        return next;
-      });
-      setErreur("");
-      setMessage(`Produit "${res?.nom ?? ""}" restauré (${res?.code ?? ""})`);
-      rafraichir();
-    },
-    onError: (e) => setErreur(e.message),
-  });
-
-  const supprimer = useMutation({
-    mutationFn: (produit) =>
-      api(`/api/produits/${produit.id}`, { method: "DELETE" }).then(() => produit),
-    onSuccess: (produit) => {
-      const entry = {
-        id: `local-${produit.id}-${Date.now()}`,
-        entite: "PRODUIT",
-        action: "DELETE",
-        entiteId: produit.id,
-        createdAt: new Date().toISOString(),
-        details: `Suppression produit (${produit.nom}) | prix=${produit.prixVente ?? 0} tva=${produit.tauxTva ?? 20} stock=${produit.quantiteStock ?? 0} seuil=${produit.seuilAlerte ?? 5} cat=${produit.categorieId ?? "null"}`,
-      };
-      setSupprimesLocal((prev) => {
-        const next = [entry, ...prev].slice(0, 30);
-        sauvegarderJsonArray(STORAGE_SUPPRIMES_LOCAL_KEY, next);
-        return next;
-      });
-      setErreur("");
-      setMessage(`Produit "${produit.nom}" supprimé et ajouté à l'historique`);
+      setMessage(`Produit "${produit.nom}" restauré`);
       rafraichir();
     },
     onError: (e) => {
       setMessage("");
-      setErreur(e.message || "Suppression impossible (produit lié à une commande ou facture)");
+      setErreur(e.message);
+    },
+  });
+
+  const supprimer = useMutation({
+    mutationFn: (produit) => api(`/api/produits/${produit.id}`, { method: "DELETE" }),
+    onSuccess: (_res, produit) => {
+      setErreur("");
+      setMessage(`Produit "${produit.nom}" supprimé. Vous pouvez le restaurer dans l'historique.`);
       rafraichir();
+    },
+    onError: (e) => {
+      setMessage("");
+      setErreur(e.message);
+      window.alert(e.message);
     },
   });
 
@@ -414,19 +247,6 @@ export default function Produits() {
   }
 
   function confirmerSuppression(p) {
-    const liees = trouverCommandesLiees(p, commandes);
-    if (liees.length > 0) {
-      const refs = liees
-        .slice(0, 3)
-        .map((c) => c.numero || `#${c.id}`)
-        .join(", ");
-      setMessage("");
-      setErreur(
-        `Suppression bloquée : "${p.nom}" est lié à ${liees.length} commande(s) (${refs}).`
-      );
-      return;
-    }
-
     if (!window.confirm(`Supprimer le produit "${p.nom}" ?`)) return;
     supprimer.mutate(p);
   }
@@ -434,6 +254,7 @@ export default function Produits() {
   const produitsFiltres = useMemo(() => {
     const q = recherche.trim().toLowerCase();
     return data.filter((p) => {
+      if (p.actif === false) return false;
       if (filtreCategorieId) {
         if (filtreCategorieId === "NONE") {
           if (p.categorieId != null) return false;
@@ -462,7 +283,6 @@ export default function Produits() {
   const lignes = produitsFiltres.map((p) => {
     const seuil = p.seuilAlerte > 0 ? p.seuilAlerte : 5;
     const estBas = Number(p.quantiteStock ?? 0) < seuil;
-    const liees = trouverCommandesLiees(p, commandes);
     const categorieNom =
       p.categorieId != null
         ? (mapCategories.get(p.categorieId) ?? p.categorieNom ?? `#${p.categorieId}`)
@@ -489,48 +309,19 @@ export default function Produits() {
       ) : (
         p.quantiteStock
       ),
-      actifLibelle: (
-        <span
-          style={{
-            padding: "2px 8px",
-            borderRadius: 999,
-            fontSize: 12,
-            fontWeight: 600,
-            background: p.actif ? "#dcfce7" : "#f3f4f6",
-            color: p.actif ? "#166534" : "#4b5563",
-          }}
-        >
-          {p.actif ? "Actif" : "Désactivé"}
-        </span>
-      ),
       actions: (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button
             type="button"
             style={btnBase}
             onClick={() => demarrerEdition(p)}
-            disabled={modifier.isPending || supprimer.isPending || reactiver.isPending}
+            disabled={modifier.isPending || changerEtat.isPending}
           >
             Modifier
           </button>
-          {!p.actif && (
-            <button
-              type="button"
-              style={btnSuccess}
-              onClick={() => reactiver.mutate(p)}
-              disabled={reactiver.isPending}
-            >
-              Réactiver
-            </button>
-          )}
           <button
             type="button"
             style={btnDanger}
-            title={
-              liees.length > 0
-                ? `Lié à ${liees.length} commande(s)`
-                : "Supprimer le produit"
-            }
             onClick={() => confirmerSuppression(p)}
             disabled={supprimer.isPending}
           >
@@ -541,44 +332,24 @@ export default function Produits() {
     };
   });
 
-  const lignesHistorique = historiqueSuppressions.map((log, idx) => {
-    const key = cleLogAudit(log, idx);
-    const detailsBrut = log.details ?? log.message ?? "";
-    const enCours =
-      restaurerDepuisHistorique.isPending &&
-      restaurerDepuisHistorique.variables?.key === key;
-
-    return {
-      id: key,
-      date: formatDate(log.createdAt ?? log.dateCreation ?? log.timestamp),
-      actionBadge: (
-        <span
-          style={{
-            padding: "2px 8px",
-            borderRadius: 999,
-            fontSize: 12,
-            fontWeight: 600,
-            background: "#fee2e2",
-            color: "#991b1b",
-          }}
-        >
-          Supprimé
-        </span>
-      ),
-      produitId: log.entiteId ?? log.entityId ?? "—",
-      details: formaterDetailsHistorique(detailsBrut),
-      actions: (
-        <button
-          type="button"
-          style={btnSuccess}
-          onClick={() => restaurerDepuisHistorique.mutate({ log, key })}
-          disabled={restaurerDepuisHistorique.isPending}
-        >
-          {enCours ? "Réactivation..." : "Réactiver"}
-        </button>
-      ),
-    };
-  });
+  const lignesHistorique = produitsSupprimes.map((p) => ({
+    id: p.id,
+    code: p.code,
+    nom: p.nom,
+    prixVente: formatDH(p.prixVente),
+    quantiteStock: p.quantiteStock,
+    date: formatDate(p.updatedAt),
+    actions: (
+      <button
+        type="button"
+        style={btnSuccess}
+        onClick={() => changerEtat.mutate({ produit: p, actif: true })}
+        disabled={changerEtat.isPending}
+      >
+        Restaurer
+      </button>
+    ),
+  }));
 
   const formulaireCreationValide =
     form.nom.trim().length > 0 &&
@@ -745,38 +516,38 @@ export default function Produits() {
             { cle: "prixVente", titre: "Prix de vente" },
             { cle: "tauxTva", titre: "TVA %" },
             { cle: "stock", titre: "Stock" },
-            { cle: "actifLibelle", titre: "État" },
             { cle: "actions", titre: "Actions" },
           ]}
           lignes={lignes}
         />
       </div>
 
-      {(!auditError || supprimesLocal.length > 0) && (
-        <div style={{ ...cardStyle, marginTop: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <h3 style={{ margin: 0, fontSize: 15 }}>Historique des produits supprimés</h3>
-            <button type="button" style={btnBase} onClick={() => setAfficherHistorique((v) => !v)}>
-              {afficherHistorique ? "Masquer" : "Afficher"}
-            </button>
-          </div>
-          {afficherHistorique &&
-            (auditLoading && supprimesLocal.length === 0 ? (
-              <p style={{ margin: 0, color: "#64748b" }}>Chargement de l&apos;historique...</p>
-            ) : (
-              <DataTable
-                colonnes={[
-                  { cle: "date", titre: "Date" },
-                  { cle: "actionBadge", titre: "Action" },
-                  { cle: "produitId", titre: "ID Produit" },
-                  { cle: "details", titre: "Détails" },
-                  { cle: "actions", titre: "Actions" },
-                ]}
-                lignes={lignesHistorique}
-              />
-            ))}
+      <div style={{ ...cardStyle, marginTop: 20 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+          <h3 style={{ margin: 0, fontSize: 15 }}>
+            Historique des produits supprimés ({produitsSupprimes.length})
+          </h3>
+          <button type="button" style={btnBase} onClick={() => setAfficherHistorique((v) => !v)}>
+            {afficherHistorique ? "Masquer" : "Afficher"}
+          </button>
         </div>
-      )}
+        {afficherHistorique &&
+          (produitsSupprimes.length === 0 ? (
+            <p style={{ margin: 0, color: "#64748b" }}>Aucun produit supprimé.</p>
+          ) : (
+            <DataTable
+              colonnes={[
+                { cle: "code", titre: "Code" },
+                { cle: "nom", titre: "Nom" },
+                { cle: "prixVente", titre: "Prix de vente" },
+                { cle: "quantiteStock", titre: "Stock" },
+                { cle: "date", titre: "Supprimé le" },
+                { cle: "actions", titre: "Actions" },
+              ]}
+              lignes={lignesHistorique}
+            />
+          ))}
+      </div>
 
       {edition && (
         <div

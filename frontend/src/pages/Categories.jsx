@@ -37,14 +37,21 @@ export default function Categories() {
     queryFn: () => api("/api/produits"),
   });
 
+  const { data: services = [] } = useQuery({
+    queryKey: ["services"],
+    queryFn: () => api("/api/services"),
+  });
+
   useEffect(() => {
-    if (!edition) return;
+    if (!edition && categorieSelectionneeId === null) return;
     function onKeyDown(e) {
-      if (e.key === "Escape") setEdition(null);
+      if (e.key !== "Escape") return;
+      setEdition(null);
+      setCategorieSelectionneeId(null);
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [edition]);
+  }, [edition, categorieSelectionneeId]);
 
   function rafraichir() {
     queryClient.invalidateQueries({ queryKey: ["categories"] });
@@ -114,7 +121,8 @@ export default function Categories() {
   if (error) return <p style={{ color: "red" }}>{error.message}</p>;
 
   const lignes = data.map((c) => {
-    const nbProduits = produits.filter((p) => p.categorieId === c.id).length;
+    const estService = c.type === "SERVICE";
+    const nbElements = (estService ? services : produits).filter((x) => x.categorieId === c.id).length;
 
     return {
       ...c,
@@ -141,7 +149,7 @@ export default function Categories() {
               setCategorieSelectionneeId((prev) => (prev === c.id ? null : c.id))
             }
           >
-            Produits ({nbProduits})
+            {estService ? "Services" : "Produits"} ({nbElements})
           </button>
           <button
             type="button"
@@ -252,43 +260,70 @@ export default function Categories() {
 
       {categorieSelectionneeId !== null && (() => {
         const cat = data.find((c) => c.id === categorieSelectionneeId);
-        const produitsCat = produits.filter((p) => p.categorieId === categorieSelectionneeId);
+        const estService = cat?.type === "SERVICE";
+        const elements = (estService ? services : produits).filter((x) => x.categorieId === categorieSelectionneeId);
 
         return (
           <div
+            onClick={() => setCategorieSelectionneeId(null)}
             style={{
-              marginTop: 18,
-              padding: 14,
+              position: "fixed",
+              inset: 0,
+              background: "rgba(15, 23, 42, 0.45)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 16,
+              zIndex: 1000,
+            }}
+          >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 720,
+              maxHeight: "85vh",
+              overflow: "auto",
+              padding: 20,
               border: "1px solid #cbd5e1",
-              borderRadius: 8,
-              background: "#f8fafc",
+              borderRadius: 10,
+              background: "#fff",
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
               <h3 style={{ margin: 0 }}>
-                Produits de la catégorie : {cat?.nom ?? `#${categorieSelectionneeId}`}
+                {estService ? "Services" : "Produits"} de la catégorie : {cat?.nom ?? `#${categorieSelectionneeId}`}
               </h3>
               <button type="button" onClick={() => setCategorieSelectionneeId(null)}>
                 Fermer
               </button>
             </div>
 
-            {produitsCat.length === 0 ? (
+            {elements.length === 0 ? (
               <p style={{ marginBottom: 0, color: "#6b7280" }}>
-                Aucun produit rattaché à cette catégorie.
+                Aucun {estService ? "service" : "produit"} rattaché à cette catégorie.
               </p>
             ) : (
               <DataTable
-                colonnes={[
-                  { cle: "code", titre: "Code" },
-                  { cle: "nom", titre: "Nom" },
-                  { cle: "prixVente", titre: "Prix HT" },
-                  { cle: "tauxTva", titre: "TVA (%)" },
-                  { cle: "quantiteStock", titre: "Stock" },
-                ]}
-                lignes={produitsCat}
+                colonnes={
+                  estService
+                    ? [
+                        { cle: "code", titre: "Code" },
+                        { cle: "designation", titre: "Désignation" },
+                        { cle: "tarif", titre: "Tarif HT" },
+                      ]
+                    : [
+                        { cle: "code", titre: "Code" },
+                        { cle: "nom", titre: "Nom" },
+                        { cle: "prixVente", titre: "Prix HT" },
+                        { cle: "tauxTva", titre: "TVA (%)" },
+                        { cle: "quantiteStock", titre: "Stock" },
+                      ]
+                }
+                lignes={elements}
               />
             )}
+          </div>
           </div>
         );
       })()}
